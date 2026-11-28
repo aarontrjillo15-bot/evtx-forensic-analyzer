@@ -99,6 +99,12 @@ def main() -> None:
         next(f for f in ctl.result.findings if f.title.endswith("PsExec"))), 3000)
     step(lambda: grab(app, "08_hallazgo_eventos"), 300)
 
+    step(lambda: (app.show("dashboard"),
+                  app.views["dashboard"].scroll._parent_canvas.yview_moveto(0.0),
+                  app.open_report_dialog()), 2500)
+    step(lambda: grab(app, "14_informe_modal"), 300)
+    step(lambda: app.report_dialog.destroy(), 600)
+
     # Modo claro (sin persistir la preferencia del equipo que genera las capturas)
     step(lambda: (app.set_appearance("light", persist=False), app.show("dashboard"),
                   app.views["dashboard"].scroll._parent_canvas.yview_moveto(0.0)), 2500)

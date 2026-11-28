@@ -15,7 +15,7 @@ eventos de Windows (`.evtx`). Proyecto semestral de **Ciberinformática**
 | 3 | Verificación de integridad (MD5, SHA-1, SHA-256) | `evtx_analyzer/core/hash_verifier.py` | ✅ |
 | 4 | Análisis especializado (python-evtx): parser, timeline, sesiones | `evtx_analyzer/parser/`, `evtx_analyzer/analysis/` | ✅ |
 | 5 | Generación de hallazgos y estadísticas | `evtx_analyzer/analysis/detectors.py`, `stats.py` | ✅ |
-| 6 | Informe HTML / PDF | `evtx_analyzer/reporting/` | Fase 5 |
+| 6 | Informe pericial HTML / PDF / JSON / CSV | `evtx_analyzer/reporting/` | ✅ |
 
 ## Estructura
 
@@ -28,12 +28,12 @@ evtx-forensic-analyzer/
 │   ├── parser/                 # Lectura de .evtx con python-evtx
 │   ├── analysis/               # Detectores y estadísticas
 │   ├── gui/                    # Interfaz CustomTkinter multihilo (app, vistas, controlador)
-│   └── reporting/templates/    # Plantillas del informe
+│   └── reporting/              # Informe pericial: modelo, HTML (Jinja2), PDF (ReportLab), CSV/JSON
 ├── tests/                      # Pruebas unitarias (pytest)
 ├── data/samples/               # Evidencias de prueba documentadas
 ├── cases/                      # Casos generados (no versionados)
 ├── tools/                      # Utilidades (generación de capturas)
-└── docs/                       # Manuales y capturas
+└── docs/                       # Manuales, capturas e informe de muestra
 ```
 
 ## Instalación
@@ -98,6 +98,7 @@ python main.py nuevo-caso --nombre "Intrusión RDP" --investigador "Nombre Apell
 python main.py registrar --numero CASO-2026-0001 tests/fixtures/sample_security.evtx
 python main.py analizar  --numero CASO-2026-0001 EV-XXXXXXXX   # parsing + timeline + hash POST
 python main.py verificar --numero CASO-2026-0001 EV-XXXXXXXX
+python main.py informe   --numero CASO-2026-0001 --formatos html,pdf,json,csv
 ```
 
 `analizar` genera `cases/<caso>/exports/<evidencia>_timeline.csv`, completa la ficha de la
@@ -149,6 +150,45 @@ horario laboral 07-19 lun-vie UTC-5).
 `ForensicSummary` (`stats.py`) entrega distribución por severidad y categoría, Top de usuarios,
 equipos e IPs, éxito/fallo de autenticación con motivos, tipos de logon, actividad diaria y por
 hora, sesiones y un dictamen de riesgo global, listo para la GUI y el informe.
+
+## Informe pericial (Fase 5 · Etapa 6)
+
+Desde la GUI: botón **Generar informe pericial** (barra lateral, sección *Etapa 6*) o
+**Generar informe** en el dashboard. El modal permite elegir formatos, carpeta y nombre, y
+**Previsualizar** el HTML en el navegador antes de emitirlo. Desde la consola:
+`python main.py informe --numero CASO-...`.
+
+| Informe HTML (resumen ejecutivo) | Modal de generación |
+|---|---|
+| ![Informe HTML](docs/screenshots/15_informe_html.png) | ![Modal](docs/screenshots/14_informe_modal.png) |
+
+Muestra generada con las evidencias de `tests/fixtures`:
+[HTML](docs/informe_muestra/Informe_CASO-2026-0007.html) ·
+[PDF](docs/informe_muestra/Informe_CASO-2026-0007.pdf) ·
+[JSON](docs/informe_muestra/Informe_CASO-2026-0007.json).
+
+| # | Sección | Contenido |
+|---|---------|-----------|
+| 1 | Datos del caso y cadena de custodia | Caso, perito, organización, estado de preservación (ISO/IEC 27037) y bitácora encadenada |
+| 2 | Identificación de evidencias | Archivo, tamaño, versión EVTX, fecha de adquisición, equipo de origen, banderas de cabecera |
+| 3 | Integridad criptográfica | Tabla MD5 / SHA-1 / SHA-256 PRE vs POST con resultado por algoritmo |
+| 4 | Entorno y herramientas | Versión de la herramienta, Python, librerías, metodología NIST SP 800-86 y umbrales |
+| 5 | Resumen ejecutivo | KPIs, dictamen de riesgo global y narrativa automática |
+| 6 | Autenticación y cuentas | 4624/4625, tipos de logon, motivos de fallo, cuentas privilegiadas o anómalas |
+| 7 | Matriz de hallazgos MITRE ATT&CK | Técnica, severidad, registros de respaldo, marcas UTC, impacto y recomendación |
+| 8 | Línea de tiempo forense | Eventos críticos y altos en orden cronológico UTC |
+| 9 | Evaluación antiforense | 1102 / 104 / 4719, saltos de EventRecordID, brechas temporales, estado de cabeceras |
+| 10 | Conclusiones y recomendaciones | Contención, credenciales, preservación legal, ampliación de la adquisición; firma del perito |
+
+* **HTML**: autocontenido, responsive y con `@media print` (A4, cada sección en página nueva,
+  encabezados de tabla repetidos, badges de severidad en color). Los datos del registro se
+  escapan siempre (un nombre de usuario malicioso no ejecuta código).
+* **PDF** nativo con ReportLab: portada, índice con páginas, marcadores, encabezado
+  "CONFIDENCIAL" y "Página N de M". Usa Segoe UI/Arial en Windows o DejaVu en Linux.
+* **JSON**: el modelo completo del informe. **CSV** (`;`, UTF-8 con BOM para Excel): hallazgos,
+  timeline, evidencias, integridad, custodia y cuentas.
+* Cada archivo generado se registra en la cadena de custodia con su SHA-256
+  (`INFORME_GENERADO`).
 
 ## Licencia
 

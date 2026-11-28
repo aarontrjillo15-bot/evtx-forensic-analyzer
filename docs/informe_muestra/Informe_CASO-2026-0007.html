@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="EVTX Forensic Analyzer 0.1.0">
+<title>CASO-2026-0007 · Informe Pericial Forense de Registros de Eventos de Windows</title>
+<style>
+  :root {
+    --ink: #111827; --muted: #4b5563; --faint: #6b7280; --line: #d9dee7; --soft: #f4f6f9;
+    --accent: #1d4ed8; --accent-soft: #e8efff;
+    --critical: #dc2626; --critical-soft: #fde8e8;
+    --high: #c2410c; --high-soft: #ffedd5;
+    --medium: #b45309; --medium-soft: #fef3c7;
+    --low: #2563eb; --low-soft: #dbeafe;
+    --info: #0f766e; --info-soft: #ccfbf1;
+    --ok: #15803d; --ok-soft: #dcfce7;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: #e9edf3; color: var(--ink);
+         font: 14px/1.55 "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  .page { max-width: 1040px; margin: 24px auto; background: #fff; padding: 48px 56px;
+          box-shadow: 0 2px 18px rgba(15, 23, 42, .08); border-radius: 6px; }
+  h1, h2, h3 { line-height: 1.25; margin: 0; }
+  h2 { font-size: 20px; padding: 10px 0 8px; border-bottom: 2px solid var(--ink); margin: 40px 0 16px;
+       display: flex; gap: 12px; align-items: baseline; }
+  h2 .num { color: var(--accent); font-variant-numeric: tabular-nums; }
+  h3 { font-size: 15px; margin: 22px 0 8px; color: var(--ink); }
+  p { margin: 6px 0 10px; }
+  .muted { color: var(--muted); } .faint { color: var(--faint); font-size: 12px; }
+  code, .mono { font-family: Consolas, "Cascadia Mono", "DejaVu Sans Mono", monospace; font-size: 12px; }
+  .hash { word-break: break-all; }
+  a { color: var(--accent); }
+
+  /* Portada */
+  .cover { border-bottom: 3px double var(--ink); padding-bottom: 22px; margin-bottom: 8px; }
+  .cover .kicker { text-transform: uppercase; letter-spacing: .14em; font-size: 11px; font-weight: 700;
+                   color: var(--accent); }
+  .cover h1 { font-size: 27px; margin: 6px 0 4px; }
+  .cover .case-name { font-size: 17px; color: var(--muted); margin-bottom: 18px; }
+  .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px 24px; }
+  .meta-grid div span { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
+                        color: var(--faint); font-weight: 600; }
+  .confidential { margin-top: 18px; padding: 8px 12px; font-size: 12px; border-left: 3px solid var(--critical);
+                  background: var(--critical-soft); color: #7f1d1d; }
+
+  /* Índice */
+  nav.toc { background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 14px 20px; margin: 22px 0; }
+  nav.toc h3 { margin: 0 0 6px; }
+  nav.toc ol { margin: 0; padding-left: 22px; columns: 2; column-gap: 32px; }
+  nav.toc li { break-inside: avoid; padding: 2px 0; }
+  nav.toc a { color: var(--ink); text-decoration: none; }
+
+  /* Tablas */
+  .table-wrap { width: 100%; overflow-x: auto; margin: 8px 0 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+  thead th { background: #1f2937; color: #fff; font-weight: 600; font-size: 11.5px;
+             text-transform: uppercase; letter-spacing: .04em; }
+  tbody tr:nth-child(even) td { background: #fafbfc; }
+  table.kv th { width: 30%; background: var(--soft); color: var(--ink); text-transform: none;
+                letter-spacing: 0; font-size: 12.5px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.nowrap { white-space: nowrap; }
+
+  /* Badges */
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
+           letter-spacing: .03em; white-space: nowrap; border: 1px solid transparent; }
+  .sev-CRITICAL { color: var(--critical); background: var(--critical-soft); border-color: #f8b4b4; }
+  .sev-HIGH { color: var(--high); background: var(--high-soft); border-color: #fdba74; }
+  .sev-MEDIUM { color: var(--medium); background: var(--medium-soft); border-color: #fcd34d; }
+  .sev-LOW { color: var(--low); background: var(--low-soft); border-color: #93c5fd; }
+  .sev-INFO { color: var(--info); background: var(--info-soft); border-color: #5eead4; }
+  .ok { color: var(--ok); background: var(--ok-soft); border-color: #86efac; }
+  .fail { color: var(--critical); background: var(--critical-soft); border-color: #f8b4b4; }
+  .pending { color: var(--medium); background: var(--medium-soft); border-color: #fcd34d; }
+  .mitre { color: #6d28d9; background: #f3e8ff; border-color: #d8b4fe; text-decoration: none; }
+
+  /* Bloques */
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 12px 0 18px; }
+  .kpi { border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; }
+  .kpi span { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); font-weight: 600; }
+  .kpi b { display: block; font-size: 24px; margin: 2px 0; }
+  .kpi small { color: var(--muted); }
+  .verdict { display: flex; gap: 16px; align-items: center; padding: 14px 18px; border-radius: 6px;
+             border: 1px solid var(--line); border-left-width: 6px; margin: 10px 0 16px; }
+  .verdict .level { font-size: 22px; font-weight: 800; letter-spacing: .04em; white-space: nowrap; }
+  .verdict.CRITICAL { border-left-color: var(--critical); } .verdict.CRITICAL .level { color: var(--critical); }
+  .verdict.HIGH { border-left-color: var(--high); } .verdict.HIGH .level { color: var(--high); }
+  .verdict.MEDIUM { border-left-color: var(--medium); } .verdict.MEDIUM .level { color: var(--medium); }
+  .verdict.LOW { border-left-color: var(--low); } .verdict.LOW .level { color: var(--low); }
+  .verdict.INFO { border-left-color: var(--info); } .verdict.INFO .level { color: var(--info); }
+  .bars { display: grid; grid-template-columns: 110px 1fr 48px; gap: 6px 10px; align-items: center; font-size: 12.5px; }
+  .bar { height: 10px; background: var(--soft); border-radius: 5px; overflow: hidden; }
+  .bar i { display: block; height: 100%; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .note { background: var(--soft); border-left: 3px solid var(--accent); padding: 10px 14px; margin: 10px 0; font-size: 13px; }
+  .note.good { border-left-color: var(--ok); background: #f0fdf4; }
+  .note.bad { border-left-color: var(--critical); background: #fef2f2; }
+  .finding { border: 1px solid var(--line); border-left: 5px solid var(--line); border-radius: 6px;
+             padding: 12px 16px; margin: 0 0 12px; }
+  .finding.CRITICAL { border-left-color: var(--critical); } .finding.HIGH { border-left-color: var(--high); }
+  .finding.MEDIUM { border-left-color: var(--medium); } .finding.LOW { border-left-color: var(--low); }
+  .finding.INFO { border-left-color: var(--info); }
+  .finding .head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 4px; }
+  .finding h4 { margin: 4px 0; font-size: 14.5px; }
+  .finding dl { display: grid; grid-template-columns: 150px 1fr; gap: 3px 12px; margin: 8px 0 0; font-size: 12.5px; }
+  .finding dt { color: var(--faint); font-weight: 600; }
+  .finding dd { margin: 0; }
+  .signature { margin-top: 48px; display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+  .signature .line { border-top: 1px solid var(--ink); padding-top: 6px; margin-top: 56px; }
+  footer.doc { margin-top: 36px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 11px; color: var(--faint);
+               display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+  @media (max-width: 760px) {
+    .page { padding: 22px 16px; margin: 0; border-radius: 0; }
+    .kpis { grid-template-columns: 1fr 1fr; }
+    .two, .signature { grid-template-columns: 1fr; }
+    nav.toc ol { columns: 1; }
+    .finding dl { grid-template-columns: 1fr; }
+  }
+
+  @page { size: A4; margin: 16mm 14mm 18mm; }
+  @media print {
+    body { background: #fff; font-size: 10.5pt; }
+    .page { box-shadow: none; margin: 0; padding: 0; max-width: none; border-radius: 0; }
+    a { color: inherit; text-decoration: none; }
+    section.sec { break-before: page; page-break-before: always; }
+    h2, h3 { break-after: avoid; page-break-after: avoid; }
+    table { font-size: 8.5pt; }
+    thead { display: table-header-group; }
+    tr, .finding, .kpi, .verdict, .note { break-inside: avoid; page-break-inside: avoid; }
+    .table-wrap { overflow: visible; }
+    thead th, .badge, .bar i, .verdict, .note, .confidential, tbody tr:nth-child(even) td {
+      -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    nav.toc { break-after: page; page-break-after: always; }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+<header class="cover">
+  <div class="kicker">Dictamen pericial · ISO/IEC 27037:2012 · NIST SP 800-86</div>
+  <h1>Informe Pericial Forense de Registros de Eventos de Windows</h1>
+  <div class="case-name">CASO-2026-0007 — Intrusión y uso de PsExec en estación de trabajo</div>
+  <div class="meta-grid">
+    <div><span>Perito responsable</span>Aaron Alcides Trujillo Villalobos</div>
+    <div><span>Organización</span>Universidad Tecnológica de Panamá</div>
+    <div><span>Fecha del análisis</span>2026-11-28</div>
+    <div><span>Informe generado</span>2026-11-28 18:14:04 UTC</div>
+    <div><span>Herramienta</span>EVTX Forensic Analyzer v0.1.0</div>
+    <div><span>Dictamen de riesgo</span><span class="badge sev-CRITICAL">CRÍTICO</span></div>
+  </div>
+  <div class="confidential">Documento confidencial. Contiene información de un proceso de investigación
+    forense; su difusión está limitada a las partes autorizadas.</div>
+</header>
+
+<nav class="toc">
+  <h3>Contenido</h3>
+  <ol><li><a href="#sec-1">Datos del caso y cadena de custodia</a></li><li><a href="#sec-2">Identificación y registro de evidencias</a></li><li><a href="#sec-3">Verificación de integridad criptográfica</a></li><li><a href="#sec-4">Entorno de análisis y herramientas</a></li><li><a href="#sec-5">Resumen ejecutivo y dictamen de riesgo</a></li><li><a href="#sec-6">Análisis de autenticación y cuentas</a></li><li><a href="#sec-7">Matriz de hallazgos y correlación MITRE ATT&amp;CK</a></li><li><a href="#sec-8">Línea de tiempo forense detallada</a></li><li><a href="#sec-9">Evaluación antiforense e integridad de los registros</a></li><li><a href="#sec-10">Conclusiones y recomendaciones periciales</a></li></ol>
+</nav>
+
+<section class="sec" id="sec-1">
+  <h2><span class="num">1.</span> Datos del caso y cadena de custodia</h2>
+  <div class="table-wrap"><table class="kv">
+    <tr><th>Número de caso</th><td>CASO-2026-0007</td></tr>
+    <tr><th>Nombre del caso</th><td>Intrusión y uso de PsExec en estación de trabajo</td></tr>
+    <tr><th>Perito / investigador</th><td>Aaron Alcides Trujillo Villalobos</td></tr>
+    <tr><th>Organización</th><td>Universidad Tecnológica de Panamá</td></tr>
+    <tr><th>Fecha del análisis</th><td>2026-11-28</td></tr>
+    <tr><th>Apertura del caso</th><td>2026-11-28 18:13:44 UTC</td></tr>
+    <tr><th>Tipo de evidencia</th><td>Registro de eventos de Windows (.evtx)</td></tr>
+<tr><th>Descripción</th><td>Análisis de los registros Security y System adquiridos de dos equipos sospechosos de acceso no autorizado y ejecución remota de herramientas.</td></tr><tr><th>Observaciones</th><td>Copias obtenidas con wevtutil epl. Logs marcados como &#39;dirty&#39;.</td></tr>    <tr><th>Estado de preservación</th><td>
+<span class="badge ok">PRESERVADA</span>      Preservada: los hashes PRE y POST coinciden y la cadena de custodia es consistente (ISO/IEC 27037, cl. 5.4 y 7.1.3).</td></tr>
+  </table></div>
+
+  <h3>Cadena de custodia</h3>
+  <p class="muted">Cada entrada incluye el SHA-256 de la anterior: alterar cualquier registro rompe la cadena.
+    Estado: <span class="badge ok">✓ CADENA VERIFICADA</span></p>
+  <div class="table-wrap"><table>
+    <thead><tr><th class="num">#</th><th>Fecha (UTC)</th><th>Responsable</th><th>Acción</th><th>Evidencia</th><th>Detalle</th><th>Hash de la entrada</th></tr></thead>
+    <tbody><tr>
+      <td class="num">1</td><td class="nowrap">2026-11-28 18:13:44 UTC</td><td>Aaron Alcides Trujillo Villalobos</td>
+      <td class="mono">CASO_CREADO</td><td class="mono">—</td><td>Caso &#39;Intrusión y uso de PsExec en estación de trabajo&#39; abierto.</td>
+      <td class="mono hash">36c1357a6657e84c…</td></tr><tr>
+      <td class="num">2</td><td class="nowrap">2026-11-28 18:13:44 UTC</td><td>Aaron Alcides Trujillo Villalobos</td>
+      <td class="mono">EVIDENCIA_IDENTIFICADA</td><td class="mono">EV-2AC6771A</td><td>sample_security.evtx (2166784 bytes) desde /home/user/repo/tests/fixtures/sample_security.evtx</td>
+      <td class="mono hash">fbde6698fb12e71d…</td></tr><tr>
+      <td class="num">3</td><td class="nowrap">2026-11-28 18:13:44 UTC</td><td>Aaron Alcides Trujillo Villalobos</td>
+      <td class="mono">HASH_PRE_ANALISIS</td><td class="mono">EV-2AC6771A</td><td>MD5=8fa20a376cb6745453bc51f906e0fcd0 SHA1=47a10aa2ab77098ad8534dab8d4c8211c6d1b6ed SHA256=5f29a03cf8c1b4bfbd82c4074ccc81ecfe85d7ee15375afc352ed5025c9a4d8d</td>
+      <td class="mono hash">3254445674825f31…</td></tr><tr>
+      <td class="num">4</td><td class="nowrap">2026-11-28 18:13:44 UTC</td><td>Aaron Alcides Trujillo Villalobos</td>
+      <td class="mono">EVIDENCIA_IDENTIFICADA</td><td class="mono">EV-D30A71BE</td><td>sample_system.evtx (1118208 bytes) desde /home/user/repo/tests/fixtures/sample_system.evtx</td>
+      <td class="mono hash">1ddf4147b7bd0ba5…</td></tr><tr>
+      <td class="num">5</td><td class="nowrap">2026-11-28 18:13:44 UTC</td><td>Aaron Alcides Trujillo Villalobos</td>
+      <td class="mono">HASH_PRE_ANALISIS</td><td class="mono">EV-D30A71BE</td><td>MD5=182de19fe6a25b928a34ad59af0bbf1e SHA1=2e1a76e9424e3e67b9b7ce95e8ea2301100ba764 SHA256=ccb83cfefc9038017224cd97b800b66e248fe14529649ddf47907e5a2021449e</td>
+      <td class="mono hash">c68898b0005a50bf…</td></tr><tr>
+      <td class="num">6</td><td class="nowrap">2026-11-28 18:13:44 UTC</td><td>Aaron Alcides Trujillo Villalobos</td>
+      <td class="mono">ANALISIS_INICIADO</td><td class="mono">—</td><td>Análisis de sample_security.evtx, sample_system.evtx con python-evtx</td>
+      <td class="mono hash">4ecc75149c2b6a1b…</td></tr><tr>
+      <td class="num">7</td><td class="nowrap">2026-11-28 18:14:04 UTC</td><td>Aaron Alcides Trujillo Villalobos</td>
+      <td class="mono">ANALISIS_FINALIZADO</td><td class="mono">—</td><td>3.862 registros, 13 hallazgos, 0 errores de lectura</td>
+      <td class="mono hash">d9450e73f6fb3007…</td></tr><tr>
+      <td class="num">8</td><td class="nowrap">2026-11-28 18:14:04 UTC</td><td>Aaron Alcides Trujillo Villalobos</td>
+      <td class="mono">HASH_POST_ANALYSIS</td><td class="mono">EV-2AC6771A</td><td>ÍNTEGRA: los hashes PRE y POST coinciden en MD5, SHA-1 y SHA-256.</td>
+      <td class="mono hash">c11723c1734c5f91…</td></tr><tr>
+      <td class="num">9</td><td class="nowrap">2026-11-28 18:14:04 UTC</td><td>Aaron Alcides Trujillo Villalobos</td>
+      <td class="mono">HASH_POST_ANALYSIS</td><td class="mono">EV-D30A71BE</td><td>ÍNTEGRA: los hashes PRE y POST coinciden en MD5, SHA-1 y SHA-256.</td>
+      <td class="mono hash">fe4a0efe90aa2304…</td></tr></tbody>
+  </table></div>
+</section>
+
+<section class="sec" id="sec-2">
+  <h2><span class="num">2.</span> Identificación y registro de evidencias</h2>
+  <h3>EV-2AC6771A · sample_security.evtx</h3>
+  <div class="table-wrap"><table class="kv">
+    <tr><th>Ruta de origen</th><td class="mono">/home/user/repo/tests/fixtures/sample_security.evtx</td></tr>
+    <tr><th>Tamaño</th><td>2.07 MB (2.166.784 bytes)</td></tr>
+    <tr><th>Versión EVTX</th><td>3.1 ·
+<span class="badge ok">cabecera íntegra</span><span class="badge pending">DIRTY</span></td></tr>
+    <tr><th>Fecha de adquisición / registro</th><td>2026-11-28 18:13:44 UTC — por Aaron Alcides Trujillo Villalobos</td></tr>
+    <tr><th>Estación de adquisición</th><td>vm (Linux 6.18.44-fc-v880)</td></tr>
+    <tr><th>Equipo de origen</th><td>WIN-03DLIIOFRRA</td></tr>
+    <tr><th>Canales</th><td>Security</td></tr>
+    <tr><th>Registros</th><td>2.261</td></tr>
+    <tr><th>Primer / último evento</th><td>2016-07-08 18:12:51 UTC → 2017-04-14 01:21:10 UTC</td></tr>
+  </table></div>
+  <h3>EV-D30A71BE · sample_system.evtx</h3>
+  <div class="table-wrap"><table class="kv">
+    <tr><th>Ruta de origen</th><td class="mono">/home/user/repo/tests/fixtures/sample_system.evtx</td></tr>
+    <tr><th>Tamaño</th><td>1.07 MB (1.118.208 bytes)</td></tr>
+    <tr><th>Versión EVTX</th><td>3.1 ·
+<span class="badge ok">cabecera íntegra</span><span class="badge pending">DIRTY</span></td></tr>
+    <tr><th>Fecha de adquisición / registro</th><td>2026-11-28 18:13:44 UTC — por Aaron Alcides Trujillo Villalobos</td></tr>
+    <tr><th>Estación de adquisición</th><td>vm (Linux 6.18.44-fc-v880)</td></tr>
+    <tr><th>Equipo de origen</th><td>WKS-WIN764BITB.shieldbase.local · Windows 7 / Server 2008 R2 (NT 6.1, build 7601, Service Pack 1)</td></tr>
+    <tr><th>Canales</th><td>System</td></tr>
+    <tr><th>Registros</th><td>1.601</td></tr>
+    <tr><th>Primer / último evento</th><td>2012-03-14 04:17:38 UTC → 2012-04-08 01:28:13 UTC</td></tr>
+  </table></div>
+</section>
+
+<section class="sec" id="sec-3">
+  <h2><span class="num">3.</span> Verificación de integridad criptográfica</h2>
+  <p>Los hashes se calcularon en una sola lectura del archivo antes del procesamiento (PRE) y nuevamente al
+    terminar el análisis (POST). La coincidencia exacta de los tres algoritmos demuestra que la evidencia no
+    fue modificada por la herramienta.</p>
+  <div class="note good">Todas las evidencias mantienen hashes idénticos antes y después del análisis: no fueron alteradas durante el procesamiento.</div>
+  <h3>EV-2AC6771A · sample_security.evtx</h3>
+  <p class="faint">PRE: 2026-11-28 18:13:44 UTC · POST: 2026-11-28 18:14:04 UTC</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th style="width:80px">Algoritmo</th><th>Hash PRE-análisis</th><th>Hash POST-análisis</th><th style="width:110px">Resultado</th></tr></thead>
+    <tbody><tr>
+      <td><b>MD5</b></td><td class="mono hash">8fa20a376cb6745453bc51f906e0fcd0</td>
+      <td class="mono hash">8fa20a376cb6745453bc51f906e0fcd0</td><td><span class="badge ok">✓ COINCIDE</span></td></tr><tr>
+      <td><b>SHA-1</b></td><td class="mono hash">47a10aa2ab77098ad8534dab8d4c8211c6d1b6ed</td>
+      <td class="mono hash">47a10aa2ab77098ad8534dab8d4c8211c6d1b6ed</td><td><span class="badge ok">✓ COINCIDE</span></td></tr><tr>
+      <td><b>SHA-256</b></td><td class="mono hash">5f29a03cf8c1b4bfbd82c4074ccc81ecfe85d7ee15375afc352ed5025c9a4d8d</td>
+      <td class="mono hash">5f29a03cf8c1b4bfbd82c4074ccc81ecfe85d7ee15375afc352ed5025c9a4d8d</td><td><span class="badge ok">✓ COINCIDE</span></td></tr></tbody>
+  </table></div>
+  <p class="faint">ÍNTEGRA: los hashes PRE y POST coinciden en MD5, SHA-1 y SHA-256.</p>
+  <h3>EV-D30A71BE · sample_system.evtx</h3>
+  <p class="faint">PRE: 2026-11-28 18:13:44 UTC · POST: 2026-11-28 18:14:04 UTC</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th style="width:80px">Algoritmo</th><th>Hash PRE-análisis</th><th>Hash POST-análisis</th><th style="width:110px">Resultado</th></tr></thead>
+    <tbody><tr>
+      <td><b>MD5</b></td><td class="mono hash">182de19fe6a25b928a34ad59af0bbf1e</td>
+      <td class="mono hash">182de19fe6a25b928a34ad59af0bbf1e</td><td><span class="badge ok">✓ COINCIDE</span></td></tr><tr>
+      <td><b>SHA-1</b></td><td class="mono hash">2e1a76e9424e3e67b9b7ce95e8ea2301100ba764</td>
+      <td class="mono hash">2e1a76e9424e3e67b9b7ce95e8ea2301100ba764</td><td><span class="badge ok">✓ COINCIDE</span></td></tr><tr>
+      <td><b>SHA-256</b></td><td class="mono hash">ccb83cfefc9038017224cd97b800b66e248fe14529649ddf47907e5a2021449e</td>
+      <td class="mono hash">ccb83cfefc9038017224cd97b800b66e248fe14529649ddf47907e5a2021449e</td><td><span class="badge ok">✓ COINCIDE</span></td></tr></tbody>
+  </table></div>
+  <p class="faint">ÍNTEGRA: los hashes PRE y POST coinciden en MD5, SHA-1 y SHA-256.</p>
+</section>
+
+<section class="sec" id="sec-4">
+  <h2><span class="num">4.</span> Entorno de análisis y herramientas</h2>
+  <div class="two">
+    <div class="table-wrap"><table class="kv">
+      <tr><th>Herramienta</th><td>EVTX Forensic Analyzer v0.1.0</td></tr>
+      <tr><th>Python</th><td>3.12.3 · CPython (linux)</td></tr>
+      <tr><th>Sistema</th><td>Linux 6.18.44-fc-v880 (x86_64)</td></tr>
+      <tr><th>Estación</th><td>vm</td></tr>
+      <tr><th>Normas</th><td>ISO/IEC 27037:2012, NIST SP 800-86</td></tr>
+    </table></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Librería</th><th>Versión</th><th>Uso</th></tr></thead>
+      <tbody><tr><td>python-evtx</td><td class="mono">0.8.1</td><td>Parser binario de archivos .evtx</td></tr><tr><td>lxml</td><td class="mono">6.2.0</td><td>Normalización segura del XML de cada registro (sin XXE)</td></tr><tr><td>customtkinter</td><td class="mono">6.0.0</td><td>Interfaz gráfica de escritorio</td></tr><tr><td>Jinja2</td><td class="mono">3.1.6</td><td>Plantillas del informe HTML</td></tr><tr><td>reportlab</td><td class="mono">5.1.2</td><td>Generación del informe PDF</td></tr></tbody>
+    </table></div>
+  </div>
+  <h3>Metodología (NIST SP 800-86)</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th style="width:110px">Fase NIST</th><th style="width:90px">Etapas</th><th>Procedimiento aplicado</th></tr></thead>
+    <tbody><tr><td><b>Recolección</b></td><td>Etapas 1-3</td><td>Registro del caso, identificación de cada archivo .evtx (cabecera, versión, banderas) y cálculo de hashes MD5, SHA-1 y SHA-256 antes de cualquier procesamiento (ISO/IEC 27037, cl. 7.1). La evidencia se abre siempre en modo de solo lectura.</td></tr><tr><td><b>Examen</b></td><td>Etapa 4</td><td>Lectura completa de los registros con python-evtx, normalización de campos y unificación en una línea de tiempo UTC. Los errores de lectura se contabilizan y se reportan.</td></tr><tr><td><b>Análisis</b></td><td>Etapa 5</td><td>Clasificación con el catálogo de Event IDs, resolución de SID, reconstrucción de sesiones y ejecución de detectores heurísticos correlacionados con MITRE ATT&amp;CK.</td></tr><tr><td><b>Reporte</b></td><td>Etapa 6</td><td>Verificación de hashes POST-análisis y emisión de este informe, cuyo resultado queda registrado en la cadena de custodia con el SHA-256 de cada archivo generado.</td></tr></tbody>
+  </table></div>
+  <h3>Lectura de las evidencias</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Archivo</th><th class="num">Leídos</th><th class="num">Procesados</th><th class="num">Errores</th><th class="num">Duración</th></tr></thead>
+    <tbody><tr><td>sample_security.evtx</td><td class="num">2261</td><td class="num">2261</td><td class="num">0</td><td class="num">14.0 s</td></tr><tr><td>sample_system.evtx</td><td class="num">1601</td><td class="num">1601</td><td class="num">0</td><td class="num">5.4 s</td></tr></tbody>
+  </table></div>
+  <h3>Umbrales de detección</h3>
+  <div class="table-wrap"><table class="kv">
+<tr><th class="mono">brute_force_threshold</th><td>5</td></tr><tr><th class="mono">brute_force_window</th><td>10 min</td></tr><tr><th class="mono">compromise_window</th><td>60 min</td></tr><tr><th class="mono">spray_min_accounts</th><td>4</td></tr><tr><th class="mono">spray_window</th><td>30 min</td></tr><tr><th class="mono">backdoor_window</th><td>1440 min</td></tr><tr><th class="mono">temp_account_window</th><td>1440 min</td></tr><tr><th class="mono">silence_gap</th><td>4320 min</td></tr><tr><th class="mono">business_hours</th><td>(7, 19)</td></tr><tr><th class="mono">business_days</th><td>[0, 1, 2, 3, 4]</td></tr><tr><th class="mono">utc_offset_hours</th><td>-5</td></tr>  </table></div>
+</section>
+
+<section class="sec" id="sec-5">
+  <h2><span class="num">5.</span> Resumen ejecutivo y dictamen de riesgo</h2>
+  <div class="kpis">    <div class="kpi"><span>Registros analizados</span><b>3.862</b><small>1.159 de interés forense</small></div>    <div class="kpi"><span>Hallazgos</span><b>13</b><small>6 críticos · 1 altos</small></div>    <div class="kpi"><span>Usuarios únicos</span><b>2</b><small>0 IPs de origen</small></div>    <div class="kpi"><span>Periodo cubierto</span><b>5,1 años</b><small>2012-03-14 → 2017-04-14</small></div>  </div>
+  <div class="verdict CRITICAL">
+    <div class="level">CRÍTICO</div>
+    <div>CRÍTICO: hay evidencia de compromiso o de acciones antiforenses que requieren respuesta inmediata.</div>
+  </div>
+<p>Se analizaron 3.862 registros contenidos en 2 evidencia(s) procedentes de WIN-03DLIIOFRRA, WKS-WIN764BITB.shieldbase.local, 37L4247F27-25, que abarcan desde 2012-03-14 04:17 UTC hasta 2017-04-14 01:21 UTC. De ellos, 1.159 corresponden a eventos de interés forense del catálogo.</p><p>El motor de correlación generó 13 hallazgo(s): 6 críticos, 1 alto, 2 medios, 3 bajos, 1 informativo. El nivel global de compromiso se dictamina como CRÍTICO.</p><p>Los hallazgos de mayor peso son: Servicio sospechoso instalado: BCWipe service (PE-001, T1543.003); Servicio sospechoso instalado: PsExec (PE-001, T1543.003); Cuenta creada y elevada a administrador: WIN-03DLIIOFRRA\fsir (AC-001, T1136.001); WIN-03DLIIOFRRA\fsir añadido al grupo Builtin\Administrators (PR-001, T1098).</p><p>Autenticación: 583 inicios de sesión exitosos y 0 fallidos (0,0 % de fallo); 88 sesiones reconstruidas, de ellas 43 con privilegios especiales.</p>  <div class="two">
+    <div>
+      <h3>Hallazgos por severidad</h3>
+      <div class="bars">        <div><span class="badge sev-CRITICAL">Crítico</span></div>
+        <div class="bar"><i style="width:100.0%; background: var(--critical)"></i></div>
+        <div class="num">6</div>        <div><span class="badge sev-HIGH">Alto</span></div>
+        <div class="bar"><i style="width:16.7%; background: var(--high)"></i></div>
+        <div class="num">1</div>        <div><span class="badge sev-MEDIUM">Medio</span></div>
+        <div class="bar"><i style="width:33.3%; background: var(--medium)"></i></div>
+        <div class="num">2</div>        <div><span class="badge sev-LOW">Bajo</span></div>
+        <div class="bar"><i style="width:50.0%; background: var(--low)"></i></div>
+        <div class="num">3</div>        <div><span class="badge sev-INFO">Informativo</span></div>
+        <div class="bar"><i style="width:16.7%; background: var(--info)"></i></div>
+        <div class="num">1</div>      </div>
+    </div>
+    <div>
+      <h3>Eventos por categoría</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Categoría</th><th class="num">Eventos</th></tr></thead>
+        <tbody><tr><td>Autenticación</td><td class="num">628</td></tr><tr><td>Privilegios</td><td class="num">459</td></tr><tr><td>Sesión</td><td class="num">47</td></tr><tr><td>Persistencia / Servicios</td><td class="num">12</td></tr><tr><td>Gestión de grupos</td><td class="num">8</td></tr><tr><td>Gestión de cuentas</td><td class="num">5</td></tr></tbody>
+      </table></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="sec-6">
+  <h2><span class="num">6.</span> Análisis de autenticación y cuentas</h2>
+  <div class="kpis">
+    <div class="kpi"><span>Logon exitosos (4624)</span><b>583</b></div>
+    <div class="kpi"><span>Logon fallidos (4625)</span><b>0</b><small>0.0 % de fallo</small></div>
+    <div class="kpi"><span>Sesiones</span><b>88</b><small>0 remotas</small></div>
+    <div class="kpi"><span>Sesiones privilegiadas</span><b>43</b><small>4672 asociado</small></div>
+  </div>
+  <div class="two">
+    <div>
+      <h3>Tipos de inicio de sesión</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th class="num">Tipo</th><th>Descripción</th><th class="num">Eventos</th><th class="num">%</th></tr></thead>
+        <tbody><tr><td class="num">5</td><td>Servicio</td><td class="num">416</td><td class="num">71.4</td></tr>
+<tr><td class="num">2</td><td>Interactivo (consola local)</td><td class="num">84</td><td class="num">14.4</td></tr>
+<tr><td class="num">0</td><td>Desconocido</td><td class="num">40</td><td class="num">6.9</td></tr>
+<tr><td class="num">3</td><td>Red (SMB, recursos compartidos)</td><td class="num">39</td><td class="num">6.7</td></tr>
+<tr><td class="num">7</td><td>Desbloqueo de estación</td><td class="num">4</td><td class="num">0.7</td></tr>
+</tbody>
+      </table></div>
+    </div>
+    <div>
+      <h3>Fallos de autenticación</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Motivo / cuenta / IP</th><th class="num">Intentos</th></tr></thead>
+        <tbody>
+<tr><td colspan="2" class="muted">No se registraron inicios de sesión fallidos.</td></tr>        </tbody>
+      </table></div>
+    </div>
+  </div>
+  <h3>Cuentas con actividad de sesión</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Cuenta</th><th class="num">Sesiones</th><th class="num">Privilegiadas</th><th class="num">Remotas</th><th class="num">Fallos</th><th>Orígenes</th></tr></thead>
+    <tbody><tr><td>WIN-03DLIIOFRRA\fsir</td><td class="num">84</td><td class="num">41</td><td class="num">0</td><td class="num">0</td><td>—</td></tr>
+<tr><td>WIN-03DLIIOFRRA\archir</td><td class="num">4</td><td class="num">2</td><td class="num">0</td><td class="num">0</td><td>—</td></tr>
+</tbody>
+  </table></div>
+  <h3>Cuentas anómalas o elevadas</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Cuenta</th><th>Severidad</th><th>Regla</th><th>Hallazgo</th><th>MITRE ATT&amp;CK</th></tr></thead>
+    <tbody><tr><td>WIN-03DLIIOFRRA$</td><td><span class="badge sev-CRITICAL">Crítico</span></td><td class="mono">AC-001</td><td>Cuenta creada y elevada a administrador: WIN-03DLIIOFRRA\fsir</td><td>T1136.001 - Create Account: Local Account</td></tr>
+<tr><td>WIN-03DLIIOFRRA\fsir</td><td><span class="badge sev-CRITICAL">Crítico</span></td><td class="mono">AC-001</td><td>Cuenta creada y elevada a administrador: WIN-03DLIIOFRRA\fsir</td><td>T1136.001 - Create Account: Local Account</td></tr>
+<tr><td>WIN-03DLIIOFRRA$</td><td><span class="badge sev-CRITICAL">Crítico</span></td><td class="mono">PR-001</td><td>WIN-03DLIIOFRRA\fsir añadido al grupo Builtin\Administrators</td><td>T1098 - Account Manipulation</td></tr>
+<tr><td>WIN-03DLIIOFRRA\fsir</td><td><span class="badge sev-CRITICAL">Crítico</span></td><td class="mono">PR-001</td><td>WIN-03DLIIOFRRA\fsir añadido al grupo Builtin\Administrators</td><td>T1098 - Account Manipulation</td></tr>
+<tr><td>WIN-03DLIIOFRRA\archir</td><td><span class="badge sev-CRITICAL">Crítico</span></td><td class="mono">PR-001</td><td>WIN-03DLIIOFRRA\archir añadido al grupo Builtin\Administrators</td><td>T1098 - Account Manipulation</td></tr>
+<tr><td>fsir</td><td><span class="badge sev-CRITICAL">Crítico</span></td><td class="mono">PR-001</td><td>WIN-03DLIIOFRRA\archir añadido al grupo Builtin\Administrators</td><td>T1098 - Account Manipulation</td></tr>
+<tr><td>WIN-03DLIIOFRRA\fsir</td><td><span class="badge sev-CRITICAL">Crítico</span></td><td class="mono">PR-001</td><td>WIN-03DLIIOFRRA\fsir añadido al grupo Builtin\Administrators</td><td>T1098 - Account Manipulation</td></tr>
+<tr><td>archir</td><td><span class="badge sev-CRITICAL">Crítico</span></td><td class="mono">PR-001</td><td>WIN-03DLIIOFRRA\fsir añadido al grupo Builtin\Administrators</td><td>T1098 - Account Manipulation</td></tr>
+<tr><td>WIN-03DLIIOFRRA\archir</td><td><span class="badge sev-HIGH">Alto</span></td><td class="mono">AC-001</td><td>Cuenta de usuario creada: WIN-03DLIIOFRRA\archir</td><td>T1136.001 - Create Account: Local Account</td></tr>
+<tr><td>fsir</td><td><span class="badge sev-HIGH">Alto</span></td><td class="mono">AC-001</td><td>Cuenta de usuario creada: WIN-03DLIIOFRRA\archir</td><td>T1136.001 - Create Account: Local Account</td></tr>
+<tr><td>WIN-03DLIIOFRRA$</td><td><span class="badge sev-MEDIUM">Medio</span></td><td class="mono">AC-003</td><td>Manipulación de la cuenta WIN-03DLIIOFRRA\fsir</td><td>T1098 - Account Manipulation</td></tr>
+<tr><td>WIN-03DLIIOFRRA\fsir</td><td><span class="badge sev-MEDIUM">Medio</span></td><td class="mono">AC-003</td><td>Manipulación de la cuenta WIN-03DLIIOFRRA\fsir</td><td>T1098 - Account Manipulation</td></tr>
+<tr><td>WIN-03DLIIOFRRA\archir</td><td><span class="badge sev-MEDIUM">Medio</span></td><td class="mono">AC-003</td><td>Manipulación de la cuenta WIN-03DLIIOFRRA\archir</td><td>T1098 - Account Manipulation</td></tr>
+<tr><td>fsir</td><td><span class="badge sev-MEDIUM">Medio</span></td><td class="mono">AC-003</td><td>Manipulación de la cuenta WIN-03DLIIOFRRA\archir</td><td>T1098 - Account Manipulation</td></tr>
+</tbody>
+  </table></div>
+</section>
+
+<section class="sec" id="sec-7">
+  <h2><span class="num">7.</span> Matriz de hallazgos y correlación MITRE ATT&amp;CK</h2>
+  <p class="muted">13 hallazgo(s) · 5 técnica(s) MITRE ATT&amp;CK distintas: T1078, T1098, T1136.001, T1543.003, T1569.002</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Regla</th><th>Hallazgo</th><th>Técnica</th><th>Severidad</th><th class="num">Registros</th><th>Primer / último (UTC)</th></tr></thead>
+    <tbody><tr>
+      <td class="mono nowrap"><a href="#f-1">PE-001</a></td><td>Servicio sospechoso instalado: BCWipe service</td>
+      <td><span class="badge mitre">T1543.003</span> <span class="badge mitre">T1569.002</span> </td>
+      <td><span class="badge sev-CRITICAL">Crítico</span></td><td class="num">1</td>
+      <td class="nowrap">2012-03-15 22:11:55 UTC<br>2012-03-15 22:11:55 UTC</td></tr>
+<tr>
+      <td class="mono nowrap"><a href="#f-2">PE-001</a></td><td>Servicio sospechoso instalado: PsExec</td>
+      <td><span class="badge mitre">T1543.003</span> <span class="badge mitre">T1569.002</span> </td>
+      <td><span class="badge sev-CRITICAL">Crítico</span></td><td class="num">4</td>
+      <td class="nowrap">2012-04-05 17:03:51 UTC<br>2012-04-06 18:09:48 UTC</td></tr>
+<tr>
+      <td class="mono nowrap"><a href="#f-3">AC-001</a></td><td>Cuenta creada y elevada a administrador: WIN-03DLIIOFRRA\fsir</td>
+      <td><span class="badge mitre">T1136.001</span> </td>
+      <td><span class="badge sev-CRITICAL">Crítico</span></td><td class="num">2</td>
+      <td class="nowrap">2016-07-08 18:15:23 UTC<br>2016-07-08 18:15:23 UTC</td></tr>
+<tr>
+      <td class="mono nowrap"><a href="#f-4">PR-001</a></td><td>WIN-03DLIIOFRRA\fsir añadido al grupo Builtin\Administrators</td>
+      <td><span class="badge mitre">T1098</span> </td>
+      <td><span class="badge sev-CRITICAL">Crítico</span></td><td class="num">1</td>
+      <td class="nowrap">2016-07-08 18:15:23 UTC<br>2016-07-08 18:15:23 UTC</td></tr>
+<tr>
+      <td class="mono nowrap"><a href="#f-5">PR-001</a></td><td>WIN-03DLIIOFRRA\archir añadido al grupo Builtin\Administrators</td>
+      <td><span class="badge mitre">T1098</span> </td>
+      <td><span class="badge sev-CRITICAL">Crítico</span></td><td class="num">1</td>
+      <td class="nowrap">2016-07-09 22:25:47 UTC<br>2016-07-09 22:25:47 UTC</td></tr>
+<tr>
+      <td class="mono nowrap"><a href="#f-6">PR-001</a></td><td>WIN-03DLIIOFRRA\fsir añadido al grupo Builtin\Administrators</td>
+      <td><span class="badge mitre">T1098</span> </td>
+      <td><span class="badge sev-CRITICAL">Crítico</span></td><td class="num">1</td>
+      <td class="nowrap">2016-07-16 00:18:31 UTC<br>2016-07-16 00:18:31 UTC</td></tr>
+<tr>
+      <td class="mono nowrap"><a href="#f-7">AC-001</a></td><td>Cuenta de usuario creada: WIN-03DLIIOFRRA\archir</td>
+      <td><span class="badge mitre">T1136.001</span> </td>
+      <td><span class="badge sev-HIGH">Alto</span></td><td class="num">1</td>
+      <td class="nowrap">2016-07-08 22:23:19 UTC<br>2016-07-08 22:23:19 UTC</td></tr>
+<tr>
+      <td class="mono nowrap"><a href="#f-8">AC-003</a></td><td>Manipulación de la cuenta WIN-03DLIIOFRRA\fsir</td>
+      <td><span class="badge mitre">T1098</span> </td>
+      <td><span class="badge sev-MEDIUM">Medio</span></td><td class="num">2</td>
+      <td class="nowrap">2016-07-08 18:15:23 UTC<br>2016-07-08 18:15:23 UTC</td></tr>
+<tr>
+      <td class="mono nowrap"><a href="#f-9">AC-003</a></td><td>Manipulación de la cuenta WIN-03DLIIOFRRA\archir</td>
+      <td><span class="badge mitre">T1098</span> </td>
+      <td><span class="badge sev-MEDIUM">Medio</span></td><td class="num">1</td>
+      <td class="nowrap">2016-07-08 22:23:19 UTC<br>2016-07-08 22:23:19 UTC</td></tr>
+<tr>
+      <td class="mono nowrap"><a href="#f-10">PE-002</a></td><td>7 servicio(s) instalado(s)</td>
+      <td><span class="badge mitre">T1543.003</span> </td>
+      <td><span class="badge sev-LOW">Bajo</span></td><td class="num">7</td>
+      <td class="nowrap">2012-03-15 22:11:55 UTC<br>2012-04-06 21:25:12 UTC</td></tr>
+<tr>
+      <td class="mono nowrap"><a href="#f-11">AN-001</a></td><td>Inicios de sesión fuera de horario: WIN-03DLIIOFRRA\fsir</td>
+      <td><span class="badge mitre">T1078</span> </td>
+      <td><span class="badge sev-LOW">Bajo</span></td><td class="num">52</td>
+      <td class="nowrap">2016-07-09 00:08:41 UTC<br>2017-04-14 01:20:59 UTC</td></tr>
+<tr>
+      <td class="mono nowrap"><a href="#f-12">AN-001</a></td><td>Inicios de sesión fuera de horario: WIN-03DLIIOFRRA\archir</td>
+      <td><span class="badge mitre">T1078</span> </td>
+      <td><span class="badge sev-LOW">Bajo</span></td><td class="num">4</td>
+      <td class="nowrap">2016-07-16 00:17:49 UTC<br>2016-07-16 00:18:06 UTC</td></tr>
+<tr>
+      <td class="mono nowrap"><a href="#f-13">AF-003</a></td><td>6 periodo(s) sin actividad registrada</td>
+      <td>—</td>
+      <td><span class="badge sev-INFO">Informativo</span></td><td class="num">12</td>
+      <td class="nowrap">2012-04-08 01:28:13 UTC<br>2017-04-14 01:16:23 UTC</td></tr>
+</tbody>
+  </table></div>
+  <h3>Detalle de hallazgos</h3>
+  <article class="finding CRITICAL" id="f-1">
+    <div class="head"><span class="badge sev-CRITICAL">CRÍTICO</span><span class="badge" style="background:var(--soft)">PE-001</span>
+      <span class="badge" style="background:var(--soft)">Persistencia / Servicios</span>
+<a class="badge mitre" href="https://attack.mitre.org/techniques/T1543/003/">T1543.003 Windows Service</a><a class="badge mitre" href="https://attack.mitre.org/techniques/T1569/002/">T1569.002 Service Execution</a></div>
+    <h4>Servicio sospechoso instalado: BCWipe service</h4>
+    <dl>
+      <dt>Impacto</dt><dd>El servicio &#39;BCWipe service&#39; con binario &#39;C:\Program Files (x86)\Jetico\BCWipe\BCWipeSvc.exe&#39; se instaló 1 vez/veces (2012-03-15 22:11:55 UTC). La ruta o el nombre coinciden con patrones de ejecución remota o persistencia (PsExec, PowerShell, cmd, rutas temporales) o con herramientas antiforenses de borrado seguro.</dd>
+      <dt>Periodo (UTC)</dt><dd>2012-03-15 22:11:55 UTC → 2012-03-15 22:11:55 UTC</dd>
+      <dt>Registros de respaldo</dt><dd>1 · EventRecordID 12332</dd>
+      <dt>Archivo(s)</dt><dd>sample_system.evtx</dd>
+      <dt>Cuentas</dt><dd>LocalSystem</dd>
+      <dt>IPs de origen</dt><dd>—</dd>
+<dt>Recomendación</dt><dd>Aislar el equipo, obtener el binario para análisis y revisar el origen de la instalación.</dd>    </dl>
+  </article>
+  <article class="finding CRITICAL" id="f-2">
+    <div class="head"><span class="badge sev-CRITICAL">CRÍTICO</span><span class="badge" style="background:var(--soft)">PE-001</span>
+      <span class="badge" style="background:var(--soft)">Persistencia / Servicios</span>
+<a class="badge mitre" href="https://attack.mitre.org/techniques/T1543/003/">T1543.003 Windows Service</a><a class="badge mitre" href="https://attack.mitre.org/techniques/T1569/002/">T1569.002 Service Execution</a></div>
+    <h4>Servicio sospechoso instalado: PsExec</h4>
+    <dl>
+      <dt>Impacto</dt><dd>El servicio &#39;PsExec&#39; con binario &#39;%SystemRoot%\PSEXESVC.EXE&#39; se instaló 4 vez/veces (2012-04-05 17:03:51, 2012-04-05 17:07:15, 2012-04-05 17:23:04, 2012-04-06 18:09:48 UTC). La ruta o el nombre coinciden con patrones de ejecución remota o persistencia (PsExec, PowerShell, cmd, rutas temporales) o con herramientas antiforenses de borrado seguro.</dd>
+      <dt>Periodo (UTC)</dt><dd>2012-04-05 17:03:51 UTC → 2012-04-06 18:09:48 UTC</dd>
+      <dt>Registros de respaldo</dt><dd>4 · EventRecordID 13304, 13307, 13311, 13510</dd>
+      <dt>Archivo(s)</dt><dd>sample_system.evtx</dd>
+      <dt>Cuentas</dt><dd>LocalSystem</dd>
+      <dt>IPs de origen</dt><dd>—</dd>
+<dt>Recomendación</dt><dd>Aislar el equipo, obtener el binario para análisis y revisar el origen de la instalación.</dd>    </dl>
+  </article>
+  <article class="finding CRITICAL" id="f-3">
+    <div class="head"><span class="badge sev-CRITICAL">CRÍTICO</span><span class="badge" style="background:var(--soft)">AC-001</span>
+      <span class="badge" style="background:var(--soft)">Gestión de cuentas</span>
+<a class="badge mitre" href="https://attack.mitre.org/techniques/T1136/001/">T1136.001 Create Account: Local Account</a></div>
+    <h4>Cuenta creada y elevada a administrador: WIN-03DLIIOFRRA\fsir</h4>
+    <dl>
+      <dt>Impacto</dt><dd>&#39;WIN-03DLIIOFRRA$&#39; creó la cuenta &#39;WIN-03DLIIOFRRA\fsir&#39; el 2016-07-08 18:15:23 UTC y en 0 min la añadió a &#39;Administrators&#39;. Patrón típico de cuenta puerta trasera (backdoor).</dd>
+      <dt>Periodo (UTC)</dt><dd>2016-07-08 18:15:23 UTC → 2016-07-08 18:15:23 UTC</dd>
+      <dt>Registros de respaldo</dt><dd>2 · EventRecordID 51, 58</dd>
+      <dt>Archivo(s)</dt><dd>sample_security.evtx</dd>
+      <dt>Cuentas</dt><dd>WIN-03DLIIOFRRA$, WIN-03DLIIOFRRA\fsir</dd>
+      <dt>IPs de origen</dt><dd>—</dd>
+<dt>Recomendación</dt><dd>Deshabilitar la cuenta y verificar si su creación fue autorizada.</dd>    </dl>
+  </article>
+  <article class="finding CRITICAL" id="f-4">
+    <div class="head"><span class="badge sev-CRITICAL">CRÍTICO</span><span class="badge" style="background:var(--soft)">PR-001</span>
+      <span class="badge" style="background:var(--soft)">Gestión de grupos</span>
+<a class="badge mitre" href="https://attack.mitre.org/techniques/T1098/">T1098 Account Manipulation</a></div>
+    <h4>WIN-03DLIIOFRRA\fsir añadido al grupo Builtin\Administrators</h4>
+    <dl>
+      <dt>Impacto</dt><dd>El 2016-07-08 18:15:23 UTC &#39;WIN-03DLIIOFRRA$&#39; añadió a &#39;WIN-03DLIIOFRRA\fsir&#39; (SID S-1-5-21-2603537626-3982775912-406486804-1000) al grupo privilegiado &#39;Builtin\Administrators&#39;. La cuenta obtiene control total del equipo o del dominio.</dd>
+      <dt>Periodo (UTC)</dt><dd>2016-07-08 18:15:23 UTC → 2016-07-08 18:15:23 UTC</dd>
+      <dt>Registros de respaldo</dt><dd>1 · EventRecordID 58</dd>
+      <dt>Archivo(s)</dt><dd>sample_security.evtx</dd>
+      <dt>Cuentas</dt><dd>WIN-03DLIIOFRRA$, WIN-03DLIIOFRRA\fsir</dd>
+      <dt>IPs de origen</dt><dd>—</dd>
+<dt>Recomendación</dt><dd>Confirmar que el cambio estaba autorizado (ticket de cambio) y, si no, retirar la membresía y revisar la actividad de la cuenta.</dd>    </dl>
+  </article>
+  <article class="finding CRITICAL" id="f-5">
+    <div class="head"><span class="badge sev-CRITICAL">CRÍTICO</span><span class="badge" style="background:var(--soft)">PR-001</span>
+      <span class="badge" style="background:var(--soft)">Gestión de grupos</span>
+<a class="badge mitre" href="https://attack.mitre.org/techniques/T1098/">T1098 Account Manipulation</a></div>
+    <h4>WIN-03DLIIOFRRA\archir añadido al grupo Builtin\Administrators</h4>
+    <dl>
+      <dt>Impacto</dt><dd>El 2016-07-09 22:25:47 UTC &#39;fsir&#39; añadió a &#39;WIN-03DLIIOFRRA\archir&#39; (SID S-1-5-21-2603537626-3982775912-406486804-1001) al grupo privilegiado &#39;Builtin\Administrators&#39;. La cuenta obtiene control total del equipo o del dominio.</dd>
+      <dt>Periodo (UTC)</dt><dd>2016-07-09 22:25:47 UTC → 2016-07-09 22:25:47 UTC</dd>
+      <dt>Registros de respaldo</dt><dd>1 · EventRecordID 752</dd>
+      <dt>Archivo(s)</dt><dd>sample_security.evtx</dd>
+      <dt>Cuentas</dt><dd>WIN-03DLIIOFRRA\archir, fsir</dd>
+      <dt>IPs de origen</dt><dd>—</dd>
+<dt>Recomendación</dt><dd>Confirmar que el cambio estaba autorizado (ticket de cambio) y, si no, retirar la membresía y revisar la actividad de la cuenta.</dd>    </dl>
+  </article>
+  <article class="finding CRITICAL" id="f-6">
+    <div class="head"><span class="badge sev-CRITICAL">CRÍTICO</span><span class="badge" style="background:var(--soft)">PR-001</span>
+      <span class="badge" style="background:var(--soft)">Gestión de grupos</span>
+<a class="badge mitre" href="https://attack.mitre.org/techniques/T1098/">T1098 Account Manipulation</a></div>
+    <h4>WIN-03DLIIOFRRA\fsir añadido al grupo Builtin\Administrators</h4>
+    <dl>
+      <dt>Impacto</dt><dd>El 2016-07-16 00:18:31 UTC &#39;archir&#39; añadió a &#39;WIN-03DLIIOFRRA\fsir&#39; (SID S-1-5-21-2603537626-3982775912-406486804-1000) al grupo privilegiado &#39;Builtin\Administrators&#39;. La cuenta obtiene control total del equipo o del dominio.</dd>
+      <dt>Periodo (UTC)</dt><dd>2016-07-16 00:18:31 UTC → 2016-07-16 00:18:31 UTC</dd>
+      <dt>Registros de respaldo</dt><dd>1 · EventRecordID 821</dd>
+      <dt>Archivo(s)</dt><dd>sample_security.evtx</dd>
+      <dt>Cuentas</dt><dd>WIN-03DLIIOFRRA\fsir, archir</dd>
+      <dt>IPs de origen</dt><dd>—</dd>
+<dt>Recomendación</dt><dd>Confirmar que el cambio estaba autorizado (ticket de cambio) y, si no, retirar la membresía y revisar la actividad de la cuenta.</dd>    </dl>
+  </article>
+  <article class="finding HIGH" id="f-7">
+    <div class="head"><span class="badge sev-HIGH">ALTO</span><span class="badge" style="background:var(--soft)">AC-001</span>
+      <span class="badge" style="background:var(--soft)">Gestión de cuentas</span>
+<a class="badge mitre" href="https://attack.mitre.org/techniques/T1136/001/">T1136.001 Create Account: Local Account</a></div>
+    <h4>Cuenta de usuario creada: WIN-03DLIIOFRRA\archir</h4>
+    <dl>
+      <dt>Impacto</dt><dd>&#39;fsir&#39; creó la cuenta &#39;WIN-03DLIIOFRRA\archir&#39; (SID S-1-5-21-2603537626-3982775912-406486804-1001) el 2016-07-08 22:23:19 UTC.</dd>
+      <dt>Periodo (UTC)</dt><dd>2016-07-08 22:23:19 UTC → 2016-07-08 22:23:19 UTC</dd>
+      <dt>Registros de respaldo</dt><dd>1 · EventRecordID 182</dd>
+      <dt>Archivo(s)</dt><dd>sample_security.evtx</dd>
+      <dt>Cuentas</dt><dd>WIN-03DLIIOFRRA\archir, fsir</dd>
+      <dt>IPs de origen</dt><dd>—</dd>
+<dt>Recomendación</dt><dd>Verificar que la creación esté respaldada por una solicitud formal.</dd>    </dl>
+  </article>
+  <article class="finding MEDIUM" id="f-8">
+    <div class="head"><span class="badge sev-MEDIUM">MEDIO</span><span class="badge" style="background:var(--soft)">AC-003</span>
+      <span class="badge" style="background:var(--soft)">Gestión de cuentas</span>
+<a class="badge mitre" href="https://attack.mitre.org/techniques/T1098/">T1098 Account Manipulation</a></div>
+    <h4>Manipulación de la cuenta WIN-03DLIIOFRRA\fsir</h4>
+    <dl>
+      <dt>Impacto</dt><dd>2 operación(es) de habilitación y reset de contraseña sobre &#39;WIN-03DLIIOFRRA\fsir&#39; realizadas por WIN-03DLIIOFRRA$.</dd>
+      <dt>Periodo (UTC)</dt><dd>2016-07-08 18:15:23 UTC → 2016-07-08 18:15:23 UTC</dd>
+      <dt>Registros de respaldo</dt><dd>2 · EventRecordID 52, 57</dd>
+      <dt>Archivo(s)</dt><dd>sample_security.evtx</dd>
+      <dt>Cuentas</dt><dd>WIN-03DLIIOFRRA$, WIN-03DLIIOFRRA\fsir</dd>
+      <dt>IPs de origen</dt><dd>—</dd>
+<dt>Recomendación</dt><dd>Confirmar que el cambio fue solicitado por el titular.</dd>    </dl>
+  </article>
+  <article class="finding MEDIUM" id="f-9">
+    <div class="head"><span class="badge sev-MEDIUM">MEDIO</span><span class="badge" style="background:var(--soft)">AC-003</span>
+      <span class="badge" style="background:var(--soft)">Gestión de cuentas</span>
+<a class="badge mitre" href="https://attack.mitre.org/techniques/T1098/">T1098 Account Manipulation</a></div>
+    <h4>Manipulación de la cuenta WIN-03DLIIOFRRA\archir</h4>
+    <dl>
+      <dt>Impacto</dt><dd>1 operación(es) de habilitación sobre &#39;WIN-03DLIIOFRRA\archir&#39; realizadas por fsir.</dd>
+      <dt>Periodo (UTC)</dt><dd>2016-07-08 22:23:19 UTC → 2016-07-08 22:23:19 UTC</dd>
+      <dt>Registros de respaldo</dt><dd>1 · EventRecordID 183</dd>
+      <dt>Archivo(s)</dt><dd>sample_security.evtx</dd>
+      <dt>Cuentas</dt><dd>WIN-03DLIIOFRRA\archir, fsir</dd>
+      <dt>IPs de origen</dt><dd>—</dd>
+<dt>Recomendación</dt><dd>Confirmar que el cambio fue solicitado por el titular.</dd>    </dl>
+  </article>
+  <article class="finding LOW" id="f-10">
+    <div class="head"><span class="badge sev-LOW">BAJO</span><span class="badge" style="background:var(--soft)">PE-002</span>
+      <span class="badge" style="background:var(--soft)">Persistencia / Servicios</span>
+<a class="badge mitre" href="https://attack.mitre.org/techniques/T1543/003/">T1543.003 Windows Service</a></div>
+    <h4>7 servicio(s) instalado(s)</h4>
+    <dl>
+      <dt>Impacto</dt><dd>Servicios instalados durante el periodo: BCSWAP, FResponse Service, Mnemosyne, fsh. No coinciden con patrones maliciosos, pero deben validarse frente al inventario de software autorizado.</dd>
+      <dt>Periodo (UTC)</dt><dd>2012-03-15 22:11:55 UTC → 2012-04-06 21:25:12 UTC</dd>
+      <dt>Registros de respaldo</dt><dd>7 · EventRecordID 12331, 12333, 12892, 12894, 13334, 13335, 13629</dd>
+      <dt>Archivo(s)</dt><dd>sample_system.evtx</dd>
+      <dt>Cuentas</dt><dd>—</dd>
+      <dt>IPs de origen</dt><dd>—</dd>
+<dt>Recomendación</dt><dd>Validar cada servicio contra el software autorizado.</dd>    </dl>
+  </article>
+  <article class="finding LOW" id="f-11">
+    <div class="head"><span class="badge sev-LOW">BAJO</span><span class="badge" style="background:var(--soft)">AN-001</span>
+      <span class="badge" style="background:var(--soft)">Anomalías</span>
+<a class="badge mitre" href="https://attack.mitre.org/techniques/T1078/">T1078 Valid Accounts</a></div>
+    <h4>Inicios de sesión fuera de horario: WIN-03DLIIOFRRA\fsir</h4>
+    <dl>
+      <dt>Impacto</dt><dd>52 inicio(s) de sesión interactivos/RDP de &#39;WIN-03DLIIOFRRA\fsir&#39; fuera del horario laboral (07:00-19:00, lun-vie, UTC-5).</dd>
+      <dt>Periodo (UTC)</dt><dd>2016-07-09 00:08:41 UTC → 2017-04-14 01:20:59 UTC</dd>
+      <dt>Registros de respaldo</dt><dd>52 · EventRecordID 500, 501, 527, 528, 554, 555, 580, 581, 607, 608, 634, 635 (+40 más)</dd>
+      <dt>Archivo(s)</dt><dd>sample_security.evtx</dd>
+      <dt>Cuentas</dt><dd>WIN-03DLIIOFRRA\fsir</dd>
+      <dt>IPs de origen</dt><dd>—</dd>
+<dt>Recomendación</dt><dd>Confirmar con el usuario si la actividad fue legítima.</dd>    </dl>
+  </article>
+  <article class="finding LOW" id="f-12">
+    <div class="head"><span class="badge sev-LOW">BAJO</span><span class="badge" style="background:var(--soft)">AN-001</span>
+      <span class="badge" style="background:var(--soft)">Anomalías</span>
+<a class="badge mitre" href="https://attack.mitre.org/techniques/T1078/">T1078 Valid Accounts</a></div>
+    <h4>Inicios de sesión fuera de horario: WIN-03DLIIOFRRA\archir</h4>
+    <dl>
+      <dt>Impacto</dt><dd>4 inicio(s) de sesión interactivos/RDP de &#39;WIN-03DLIIOFRRA\archir&#39; fuera del horario laboral (07:00-19:00, lun-vie, UTC-5).</dd>
+      <dt>Periodo (UTC)</dt><dd>2016-07-16 00:17:49 UTC → 2016-07-16 00:18:06 UTC</dd>
+      <dt>Registros de respaldo</dt><dd>4 · EventRecordID 812, 813, 817, 818</dd>
+      <dt>Archivo(s)</dt><dd>sample_security.evtx</dd>
+      <dt>Cuentas</dt><dd>WIN-03DLIIOFRRA\archir</dd>
+      <dt>IPs de origen</dt><dd>—</dd>
+<dt>Recomendación</dt><dd>Confirmar con el usuario si la actividad fue legítima.</dd>    </dl>
+  </article>
+  <article class="finding INFO" id="f-13">
+    <div class="head"><span class="badge sev-INFO">INFORMATIVO</span><span class="badge" style="background:var(--soft)">AF-003</span>
+      <span class="badge" style="background:var(--soft)">Anomalías</span>
+</div>
+    <h4>6 periodo(s) sin actividad registrada</h4>
+    <dl>
+      <dt>Impacto</dt><dd>Se encontraron 6 intervalo(s) de más de 72.0 h sin eventos; el más largo va de 2012-04-08 01:28 a 2016-07-08 18:12 UTC. Puede deberse a apagado del equipo, rotación del registro o manipulación.</dd>
+      <dt>Periodo (UTC)</dt><dd>2012-04-08 01:28:13 UTC → 2017-04-14 01:16:23 UTC</dd>
+      <dt>Registros de respaldo</dt><dd>12 · EventRecordID 13649, 1, 809, 810, 1450, 1451, 2105, 2106, 2174, 2176, 2197, 2199</dd>
+      <dt>Archivo(s)</dt><dd>sample_security.evtx, sample_system.evtx</dd>
+      <dt>Cuentas</dt><dd>—</dd>
+      <dt>IPs de origen</dt><dd>—</dd>
+<dt>Recomendación</dt><dd>Correlacionar con eventos de arranque/apagado del log System.</dd>    </dl>
+  </article>
+</section>
+
+<section class="sec" id="sec-8">
+  <h2><span class="num">8.</span> Línea de tiempo forense detallada</h2>
+  <p class="muted">Eventos del catálogo con severidad contextual igual o superior a «Alto», en orden
+    cronológico (UTC). Se muestran 22 de 22.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Fecha y hora (UTC)</th><th class="num">ID</th><th>Severidad</th><th>Equipo</th><th>Cuenta</th><th>Interpretación</th><th class="num">Record</th></tr></thead>
+    <tbody><tr>
+      <td class="nowrap mono">2012-03-15 22:11:55</td><td class="num">7045</td><td><span class="badge sev-HIGH">Alto</span></td>
+      <td>WKS-WIN764BITB.shieldbase.local</td><td>—</td><td>Servicio &#39;BCSWAP&#39; instalado: C:\Windows\system32\drivers\BCSWAP.sys.</td><td class="num">12331</td></tr>
+<tr>
+      <td class="nowrap mono">2012-03-15 22:11:55</td><td class="num">7045</td><td><span class="badge sev-CRITICAL">Crítico</span></td>
+      <td>WKS-WIN764BITB.shieldbase.local</td><td>LocalSystem</td><td>Servicio SOSPECHOSO &#39;BCWipe service&#39; instalado: C:\Program Files (x86)\Jetico\BCWipe\BCWipeSvc.exe, cuenta LocalSystem.</td><td class="num">12332</td></tr>
+<tr>
+      <td class="nowrap mono">2012-03-15 22:11:56</td><td class="num">7045</td><td><span class="badge sev-HIGH">Alto</span></td>
+      <td>WKS-WIN764BITB.shieldbase.local</td><td>—</td><td>Servicio &#39;fsh&#39; instalado: C:\Windows\system32\drivers\fsh.sys.</td><td class="num">12333</td></tr>
+<tr>
+      <td class="nowrap mono">2012-03-20 18:59:53</td><td class="num">7045</td><td><span class="badge sev-HIGH">Alto</span></td>
+      <td>WKS-WIN764BITB.shieldbase.local</td><td>LocalSystem</td><td>Servicio &#39;FResponse Service&#39; instalado: f-response-ent.exe, cuenta LocalSystem.</td><td class="num">12892</td></tr>
+<tr>
+      <td class="nowrap mono">2012-03-20 18:59:55</td><td class="num">7045</td><td><span class="badge sev-HIGH">Alto</span></td>
+      <td>WKS-WIN764BITB.shieldbase.local</td><td>—</td><td>Servicio &#39;Mnemosyne&#39; instalado: C:\Windows\system32\Mnemosyne_x64.sys.</td><td class="num">12894</td></tr>
+<tr>
+      <td class="nowrap mono">2012-04-05 17:03:51</td><td class="num">7045</td><td><span class="badge sev-CRITICAL">Crítico</span></td>
+      <td>WKS-WIN764BITB.shieldbase.local</td><td>LocalSystem</td><td>Servicio SOSPECHOSO &#39;PsExec&#39; instalado: %SystemRoot%\PSEXESVC.EXE, cuenta LocalSystem.</td><td class="num">13304</td></tr>
+<tr>
+      <td class="nowrap mono">2012-04-05 17:07:15</td><td class="num">7045</td><td><span class="badge sev-CRITICAL">Crítico</span></td>
+      <td>WKS-WIN764BITB.shieldbase.local</td><td>LocalSystem</td><td>Servicio SOSPECHOSO &#39;PsExec&#39; instalado: %SystemRoot%\PSEXESVC.EXE, cuenta LocalSystem.</td><td class="num">13307</td></tr>
+<tr>
+      <td class="nowrap mono">2012-04-05 17:23:04</td><td class="num">7045</td><td><span class="badge sev-CRITICAL">Crítico</span></td>
+      <td>WKS-WIN764BITB.shieldbase.local</td><td>LocalSystem</td><td>Servicio SOSPECHOSO &#39;PsExec&#39; instalado: %SystemRoot%\PSEXESVC.EXE, cuenta LocalSystem.</td><td class="num">13311</td></tr>
+<tr>
+      <td class="nowrap mono">2012-04-05 21:32:51</td><td class="num">7045</td><td><span class="badge sev-HIGH">Alto</span></td>
+      <td>WKS-WIN764BITB.shieldbase.local</td><td>LocalSystem</td><td>Servicio &#39;FResponse Service&#39; instalado: f-response-ent.exe, cuenta LocalSystem.</td><td class="num">13334</td></tr>
+<tr>
+      <td class="nowrap mono">2012-04-05 21:32:53</td><td class="num">7045</td><td><span class="badge sev-HIGH">Alto</span></td>
+      <td>WKS-WIN764BITB.shieldbase.local</td><td>—</td><td>Servicio &#39;Mnemosyne&#39; instalado: C:\Windows\system32\Mnemosyne_x64.sys.</td><td class="num">13335</td></tr>
+<tr>
+      <td class="nowrap mono">2012-04-06 18:09:48</td><td class="num">7045</td><td><span class="badge sev-CRITICAL">Crítico</span></td>
+      <td>WKS-WIN764BITB.shieldbase.local</td><td>LocalSystem</td><td>Servicio SOSPECHOSO &#39;PsExec&#39; instalado: %SystemRoot%\PSEXESVC.EXE, cuenta LocalSystem.</td><td class="num">13510</td></tr>
+<tr>
+      <td class="nowrap mono">2012-04-06 21:25:12</td><td class="num">7045</td><td><span class="badge sev-HIGH">Alto</span></td>
+      <td>WKS-WIN764BITB.shieldbase.local</td><td>—</td><td>Servicio &#39;Mnemosyne&#39; instalado: C:\Windows\system32\Mnemosyne_x64.sys.</td><td class="num">13629</td></tr>
+<tr>
+      <td class="nowrap mono">2016-07-08 18:15:23</td><td class="num">4728</td><td><span class="badge sev-HIGH">Alto</span></td>
+      <td>WIN-03DLIIOFRRA</td><td>WIN-03DLIIOFRRA\fsir</td><td>WORKGROUP\WIN-03DLIIOFRRA$ añadió a S-1-5-21-2603537626-3982775912-406486804-1000 al grupo global WIN-03DLIIOFRRA\None.</td><td class="num">50</td></tr>
+<tr>
+      <td class="nowrap mono">2016-07-08 18:15:23</td><td class="num">4720</td><td><span class="badge sev-HIGH">Alto</span></td>
+      <td>WIN-03DLIIOFRRA</td><td>WIN-03DLIIOFRRA\fsir</td><td>WORKGROUP\WIN-03DLIIOFRRA$ creó la cuenta WIN-03DLIIOFRRA\fsir.</td><td class="num">51</td></tr>
+<tr>
+      <td class="nowrap mono">2016-07-08 18:15:23</td><td class="num">4732</td><td><span class="badge sev-HIGH">Alto</span></td>
+      <td>WIN-03DLIIOFRRA</td><td>WIN-03DLIIOFRRA\fsir</td><td>WORKGROUP\WIN-03DLIIOFRRA$ añadió a S-1-5-21-2603537626-3982775912-406486804-1000 al grupo local Builtin\Users.</td><td class="num">54</td></tr>
+<tr>
+      <td class="nowrap mono">2016-07-08 18:15:23</td><td class="num">4732</td><td><span class="badge sev-CRITICAL">Crítico</span></td>
+      <td>WIN-03DLIIOFRRA</td><td>WIN-03DLIIOFRRA\fsir</td><td>WORKGROUP\WIN-03DLIIOFRRA$ añadió a S-1-5-21-2603537626-3982775912-406486804-1000 al grupo local Builtin\Administrators (GRUPO PRIVILEGIADO).</td><td class="num">58</td></tr>
+<tr>
+      <td class="nowrap mono">2016-07-08 22:23:19</td><td class="num">4728</td><td><span class="badge sev-HIGH">Alto</span></td>
+      <td>WIN-03DLIIOFRRA</td><td>WIN-03DLIIOFRRA\archir</td><td>WIN-03DLIIOFRRA\fsir añadió a S-1-5-21-2603537626-3982775912-406486804-1001 al grupo global WIN-03DLIIOFRRA\None.</td><td class="num">181</td></tr>
+<tr>
+      <td class="nowrap mono">2016-07-08 22:23:19</td><td class="num">4720</td><td><span class="badge sev-HIGH">Alto</span></td>
+      <td>WIN-03DLIIOFRRA</td><td>WIN-03DLIIOFRRA\archir</td><td>WIN-03DLIIOFRRA\fsir creó la cuenta WIN-03DLIIOFRRA\archir.</td><td class="num">182</td></tr>
+<tr>
+      <td class="nowrap mono">2016-07-08 22:23:19</td><td class="num">4732</td><td><span class="badge sev-HIGH">Alto</span></td>
+      <td>WIN-03DLIIOFRRA</td><td>WIN-03DLIIOFRRA\archir</td><td>WIN-03DLIIOFRRA\fsir añadió a S-1-5-21-2603537626-3982775912-406486804-1001 al grupo local Builtin\Users.</td><td class="num">185</td></tr>
+<tr>
+      <td class="nowrap mono">2016-07-09 22:25:47</td><td class="num">4732</td><td><span class="badge sev-CRITICAL">Crítico</span></td>
+      <td>WIN-03DLIIOFRRA</td><td>WIN-03DLIIOFRRA\archir</td><td>WIN-03DLIIOFRRA\fsir añadió a S-1-5-21-2603537626-3982775912-406486804-1001 al grupo local Builtin\Administrators (GRUPO PRIVILEGIADO).</td><td class="num">752</td></tr>
+<tr>
+      <td class="nowrap mono">2016-07-16 00:18:31</td><td class="num">4732</td><td><span class="badge sev-CRITICAL">Crítico</span></td>
+      <td>WIN-03DLIIOFRRA</td><td>WIN-03DLIIOFRRA\fsir</td><td>WIN-03DLIIOFRRA\archir añadió a S-1-5-21-2603537626-3982775912-406486804-1000 al grupo local Builtin\Administrators (GRUPO PRIVILEGIADO).</td><td class="num">821</td></tr>
+<tr>
+      <td class="nowrap mono">2016-07-16 00:37:38</td><td class="num">4732</td><td><span class="badge sev-HIGH">Alto</span></td>
+      <td>WIN-03DLIIOFRRA</td><td>WIN-03DLIIOFRRA\fsir</td><td>WORKGROUP\WIN-03DLIIOFRRA$ añadió a S-1-5-21-2603537626-3982775912-406486804-1000 al grupo local Builtin\Performance Log Users.</td><td class="num">917</td></tr>
+</tbody>
+  </table></div>
+</section>
+
+<section class="sec" id="sec-9">
+  <h2><span class="num">9.</span> Evaluación antiforense e integridad de los registros</h2>
+  <div class="note good">No se detectaron borrados de registros ni saltos en la numeración de EventRecordID: los registros son consistentes. Algunos archivos están marcados como &#39;dirty&#39; (no se cerraron limpiamente), lo cual es habitual en copias obtenidas con el sistema en funcionamiento.</div>
+  <h3>Borrado de registros y cambios de auditoría (1102, 104, 4719)</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Fecha (UTC)</th><th class="num">ID</th><th>Significado</th><th>Cuenta</th><th>Archivo</th><th class="num">Record</th></tr></thead>
+    <tbody><tr><td colspan="6" class="muted">No se encontraron eventos de borrado ni de modificación de la auditoría.</td></tr></tbody>
+  </table></div>
+  <p class="faint">Detenciones del servicio de registro (1100): 36 — normalmente asociadas a apagados del equipo.</p>
+  <h3>Continuidad de EventRecordID</h3>
+<p>La numeración de EventRecordID es continua en todas las evidencias.</p>  <h3>Brechas temporales sin actividad</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Desde</th><th>Hasta</th><th class="num">Duración</th></tr></thead>
+    <tbody><tr><td>2012-04-08 01:28 UTC</td><td>2016-07-08 18:12 UTC</td><td class="num">1552,7 días</td></tr>
+<tr><td>2016-08-01 11:16 UTC</td><td>2017-03-21 17:23 UTC</td><td class="num">232,3 días</td></tr>
+<tr><td>2017-03-21 17:24 UTC</td><td>2017-04-14 01:16 UTC</td><td class="num">23,3 días</td></tr>
+<tr><td>2016-07-09 22:32 UTC</td><td>2016-07-16 00:17 UTC</td><td class="num">6,1 días</td></tr>
+<tr><td>2016-07-18 00:06 UTC</td><td>2016-07-23 20:37 UTC</td><td class="num">5,9 días</td></tr>
+<tr><td>2016-07-26 04:00 UTC</td><td>2016-07-29 23:44 UTC</td><td class="num">3,8 días</td></tr>
+</tbody>
+  </table></div>
+  <h3>Estado de los archivos y de la lectura</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Archivo</th><th>Cabecera</th><th>Cierre</th><th class="num">Leídos</th><th class="num">Errores</th><th class="num">Chunks dañados</th></tr></thead>
+    <tbody><tr>
+      <td>sample_security.evtx</td>
+      <td><span class="badge ok">CRC válido</span></td>
+      <td><span class="badge pending">DIRTY</span></td>
+      <td class="num">2261</td><td class="num">0</td><td class="num">0</td></tr><tr>
+      <td>sample_system.evtx</td>
+      <td><span class="badge ok">CRC válido</span></td>
+      <td><span class="badge pending">DIRTY</span></td>
+      <td class="num">1601</td><td class="num">0</td><td class="num">0</td></tr></tbody>
+  </table></div>
+</section>
+
+<section class="sec" id="sec-10">
+  <h2><span class="num">10.</span> Conclusiones y recomendaciones periciales</h2>
+  <h3>Conclusiones</h3>
+  <ol><li>La integridad de las evidencias se mantuvo durante todo el análisis: los hashes MD5, SHA-1 y SHA-256 PRE y POST coinciden.</li><li>Persistencia / Servicios: 2 hallazgo(s), el más grave «Servicio sospechoso instalado: BCWipe service» (Crítico, T1543.003 - Windows Service / T1569.002 - Service Execution).</li><li>Gestión de cuentas: 4 hallazgo(s), el más grave «Cuenta creada y elevada a administrador: WIN-03DLIIOFRRA\fsir» (Crítico, T1136.001 - Create Account: Local Account).</li><li>Gestión de grupos: 3 hallazgo(s), el más grave «WIN-03DLIIOFRRA\fsir añadido al grupo Builtin\Administrators» (Crítico, T1098 - Account Manipulation).</li><li>Dictamen global: CRÍTICO: hay evidencia de compromiso o de acciones antiforenses que requieren respuesta inmediata.</li></ol>
+  <h3>Recomendaciones</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th style="width:100px">Prioridad</th><th>Acción</th><th style="width:120px">Hallazgos</th></tr></thead>
+    <tbody><tr><td><b>Inmediata</b></td><td>Aislar de la red los equipos afectados (WIN-03DLIIOFRRA, WKS-WIN764BITB.shieldbase.local, 37L4247F27-25) manteniéndolos encendidos si se prevé adquisición de memoria volátil.</td><td class="mono">—</td></tr><tr><td><b>Inmediata</b></td><td>Restablecer las credenciales de las cuentas involucradas (LocalSystem, WIN-03DLIIOFRRA$, WIN-03DLIIOFRRA\archir, WIN-03DLIIOFRRA\fsir, archir, fsir) y revocar sesiones y tickets Kerberos activos.</td><td class="mono">—</td></tr><tr><td><b>Legal</b></td><td>Conservar las evidencias originales en medio de solo lectura, con los hashes SHA-256 documentados en la Sección 3, y mantener actualizada la cadena de custodia ante cualquier acceso posterior (ISO/IEC 27037).</td><td class="mono">—</td></tr><tr><td><b>Alta</b></td><td>Ampliar la adquisición a registros complementarios (Sysmon, PowerShell, TaskScheduler, controlador de dominio) y a la imagen de disco de los equipos comprometidos para confirmar el alcance.</td><td class="mono">—</td></tr><tr><td><b>Media</b></td><td>Reforzar la política de auditoría (4688 con línea de comandos, 4698, 4719) y reenviar los registros a un SIEM para impedir su borrado local.</td><td class="mono">—</td></tr><tr><td><b>Específica</b></td><td>Aislar el equipo, obtener el binario para análisis y revisar el origen de la instalación.</td><td class="mono">PE-001</td></tr><tr><td><b>Específica</b></td><td>Deshabilitar la cuenta y verificar si su creación fue autorizada.</td><td class="mono">AC-001</td></tr><tr><td><b>Específica</b></td><td>Confirmar que el cambio estaba autorizado (ticket de cambio) y, si no, retirar la membresía y revisar la actividad de la cuenta.</td><td class="mono">PR-001</td></tr><tr><td><b>Específica</b></td><td>Verificar que la creación esté respaldada por una solicitud formal.</td><td class="mono">AC-001</td></tr><tr><td><b>Específica</b></td><td>Confirmar que el cambio fue solicitado por el titular.</td><td class="mono">AC-003</td></tr><tr><td><b>Específica</b></td><td>Validar cada servicio contra el software autorizado.</td><td class="mono">PE-002</td></tr><tr><td><b>Específica</b></td><td>Confirmar con el usuario si la actividad fue legítima.</td><td class="mono">AN-001</td></tr></tbody>
+  </table></div>
+  <p class="muted">Las conclusiones se basan exclusivamente en los registros analizados y en las reglas de detección
+    documentadas en la Sección 4; no excluyen actividad que no haya dejado rastro en estas evidencias.</p>
+  <div class="signature">
+    <div><div class="line"><b>Aaron Alcides Trujillo Villalobos</b><br>Perito informático forense<br>Universidad Tecnológica de Panamá</div></div>
+    <div><div class="line">Fecha: 2026-11-28<br>Caso CASO-2026-0007</div></div>
+  </div>
+</section>
+
+<footer class="doc">
+  <span>CASO-2026-0007 · EVTX Forensic Analyzer v0.1.0</span>
+  <span>Generado 2026-11-28 18:14:04 UTC · ISO/IEC 27037:2012 · NIST SP 800-86</span>
+</footer>
+</main>
+</body>
+</html>
