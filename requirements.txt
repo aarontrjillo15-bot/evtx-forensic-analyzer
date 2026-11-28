@@ -3,7 +3,7 @@
 # Python >= 3.10
 # ============================================================
 
-# --- Etapa 4: análisis especializado (parsing de .evtx) ---
+# --- Parser en streaming (.evtx) ---
 python-evtx>=0.8.1        # Parser forense de Windows Event Log (Willi Ballenthin)
 lxml>=5.2.0               # Procesamiento rápido y seguro del XML de cada registro
 
@@ -11,6 +11,6 @@ lxml>=5.2.0               # Procesamiento rápido y seguro del XML de cada regis
 customtkinter>=5.2.2      # GUI moderna sobre Tkinter
 tkinterdnd2>=0.4.2        # Arrastrar y soltar archivos .evtx (opcional: sin él se usa el explorador)
 
-# --- Etapa 6: generación del informe ---
+# --- Generador de informes ---
 Jinja2>=3.1.4             # Plantillas del informe HTML interactivo
 reportlab>=4.2.0          # Informe PDF profesional (sin dependencias nativas en Windows)

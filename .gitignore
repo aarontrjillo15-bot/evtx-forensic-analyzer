@@ -4,6 +4,7 @@ __pycache__/
 *.egg-info/
 .venv/
 venv/
+# Compilación con PyInstaller (tools/build_exe.py): temporales y ejecutable generado
 build/
 dist/
 .pytest_cache/
