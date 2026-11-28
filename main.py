@@ -9,10 +9,41 @@ Uso: ver ``EXAMPLES`` o ``python main.py --help``.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+from pathlib import Path
 
-from evtx_analyzer import __app_name__, __version__
-from evtx_analyzer.core.case_manager import CaseManager
+
+def configure_tcl_tk(environ: dict | None = None, base_prefix: str | None = None) -> dict:
+    """Define ``TCL_LIBRARY`` y ``TK_LIBRARY`` si faltan y Tcl/Tk está en ``<base_prefix>/tcl``.
+
+    En Windows, al ejecutar desde un entorno virtual o desde ciertas terminales, Tkinter puede
+    no encontrar ``init.tcl`` ("Can't find a usable init.tcl"). El instalador oficial de
+    Python deja las bibliotecas en ``<sys.base_prefix>/tcl/tcl8.x`` y ``tk8.x``; se apuntan
+    ahí solo si existen y si el usuario no definió ya las variables. En el ejecutable
+    generado con PyInstaller no se toca nada: su propio cargador las configura.
+    Devuelve las variables que se definieron.
+    """
+    env = os.environ if environ is None else environ
+    if getattr(sys, "frozen", False):
+        return {}
+    root = Path(base_prefix or sys.base_prefix) / "tcl"
+    found: dict[str, str] = {}
+    for var, prefix, marker in (("TCL_LIBRARY", "tcl", "init.tcl"), ("TK_LIBRARY", "tk", "tk.tcl")):
+        if env.get(var):
+            continue
+        candidates = sorted(root.glob(f"{prefix}8.*"), reverse=True) if root.is_dir() else []
+        for directory in candidates:
+            if (directory / marker).is_file():
+                env[var] = found[var] = str(directory)
+                break
+    return found
+
+
+configure_tcl_tk()
+
+from evtx_analyzer import __app_name__, __version__  # noqa: E402
+from evtx_analyzer.core.case_manager import CaseManager  # noqa: E402
 
 
 EXAMPLES = r"""
