@@ -1,4 +1,4 @@
-"""Etapa 5: detección de ataques, anomalías y correlación de eventos.
+"""Motor de correlación: detección de ataques, anomalías y correlación de eventos.
 
 Cada detector recibe la timeline completa y devuelve ``Finding`` (hallazgos)
 con severidad, técnica MITRE ATT&CK, registros de soporte (EventRecordID) y

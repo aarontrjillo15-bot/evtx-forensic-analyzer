@@ -1,4 +1,4 @@
-"""Etapa 4: lectura forense en streaming de archivos .evtx con python-evtx.
+"""Parser en streaming: lectura forense en streaming de archivos .evtx con python-evtx.
 
 Principios aplicados:
 
@@ -117,7 +117,7 @@ class ParseStats:
         return sum(c for eid, c in self.by_event_id.items() if eid in ALL_RELEVANT_IDS)
 
     def apply_to(self, evidence: EvidenceItem) -> None:
-        """Completa la ficha de identificación (Etapa 2) con lo hallado."""
+        """Completa la ficha de identificación con lo hallado."""
         evidence.enrich(
             computer=self.computers.most_common(1)[0][0] if self.computers else "",
             os_name=self.os_version,

@@ -1,4 +1,4 @@
-"""Etapa 1: gestión del caso y cadena de custodia.
+"""Gestión de casos y cadena de custodia.
 
 Un caso agrupa los datos generales de la investigación, las evidencias
 registradas y una **bitácora de cadena de custodia** con encadenamiento de
@@ -12,8 +12,8 @@ Persistencia en disco::
     cases/
       CASO-2026-0001/
         case.json          # datos del caso + evidencias + cadena de custodia
-        reports/           # informes HTML/PDF (Fase 5)
-        exports/           # exportaciones CSV/JSON (Fase 3)
+        reports/           # informes HTML/PDF/JSON/CSV
+        exports/           # exportaciones CSV/JSON
 """
 
 from __future__ import annotations
@@ -311,7 +311,7 @@ class CaseManager:
     def register_evidence(self, case: Case, file_path: str | os.PathLike, *,
                           notes: str = "",
                           progress: Optional[ProgressCallback] = None) -> EvidenceItem:
-        """Etapas 2 + 3: identifica la evidencia y calcula su hash PRE-análisis."""
+        """Identifica la evidencia y calcula su hash PRE-análisis."""
         item = identify_evidence(file_path, registered_by=case.investigator)
         item.notes = notes
         for existing in case.evidence:

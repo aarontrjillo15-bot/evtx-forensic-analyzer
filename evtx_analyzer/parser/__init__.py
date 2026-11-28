@@ -1,4 +1,4 @@
-"""Etapa 4: lectura y normalización de archivos .evtx (python-evtx)."""
+"""Parser en streaming: lectura y normalización de archivos .evtx (python-evtx)."""
 
 from .evtx_reader import (
     EvtxReadError, EvtxReader, ParseCancelled, ParseStats, count_expected_records,

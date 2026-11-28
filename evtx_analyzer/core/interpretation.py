@@ -11,7 +11,7 @@ investigador y ajusta su severidad según el contexto del propio evento:
   operativo y baja a "Informativo".
 
 La correlación entre varios eventos (fuerza bruta, sesiones, etc.) no se hace
-aquí, sino en ``evtx_analyzer.analysis`` (Fases 2 y 3).
+aquí, sino en ``evtx_analyzer.analysis``.
 """
 
 from __future__ import annotations

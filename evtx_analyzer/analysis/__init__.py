@@ -1,4 +1,4 @@
-"""Análisis temporal, correlación y hallazgos (Etapas 4 y 5)."""
+"""Análisis temporal, correlación y hallazgos MITRE ATT&CK."""
 
 from .detectors import DEFAULT_DETECTORS, DetectionConfig, DetectionContext, Detector, run_detectors
 from .engine import AnalysisResult, ForensicAnalyzer

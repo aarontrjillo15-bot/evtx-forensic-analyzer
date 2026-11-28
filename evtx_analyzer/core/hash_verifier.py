@@ -1,4 +1,4 @@
-"""Etapa 3: verificación de integridad de la evidencia.
+"""Verificación criptográfica de integridad de la evidencia.
 
 Calcula MD5, SHA-1 y SHA-256 en **una sola lectura** del archivo (streaming por
 bloques), de modo que archivos .evtx de varios GB no se cargan en memoria y la

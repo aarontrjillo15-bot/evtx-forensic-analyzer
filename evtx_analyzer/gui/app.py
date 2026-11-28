@@ -136,7 +136,7 @@ class EvtxApp(_Base):
             btn.pack(fill="x", pady=2)
             self.nav_buttons[key] = btn
 
-        ctk.CTkLabel(nav, text="ETAPA 6", font=T.font(10, "bold"),
+        ctk.CTkLabel(nav, text="INFORME", font=T.font(10, "bold"),
                      text_color=T.TEXT_FAINT).pack(anchor="w", padx=10, pady=(16, 6))
         self.report_btn = ctk.CTkButton(
             nav, text="⎙   Generar informe pericial", anchor="w", height=40, corner_radius=8,
@@ -231,7 +231,7 @@ class EvtxApp(_Base):
             view.on_model_change(what)
 
     def open_report_dialog(self) -> None:
-        """Etapa 6: modal de generación del informe pericial."""
+        """Modal de generación del informe pericial."""
         if self.controller.case is None or not self.controller.has_result:
             self.alert("Informe no disponible",
                        "Abra un caso y ejecute el análisis de las evidencias antes de generar "

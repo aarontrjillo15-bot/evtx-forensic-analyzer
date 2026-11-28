@@ -41,7 +41,7 @@ class TimelineView(View):
         head.grid(row=0, column=0, sticky="ew", padx=28, pady=(26, 12))
         head.grid_columnconfigure(0, weight=1)
         SectionTitle(head, "Timeline de eventos",
-                     "Cronología unificada de todas las evidencias · Etapa 4").grid(
+                     "Cronología unificada de todas las evidencias en UTC").grid(
             row=0, column=0, sticky="w")
         self.export_btn = ghost_button(head, "⇩ Exportar CSV", self._export, width=130)
         self.export_btn.grid(row=0, column=1, sticky="e")

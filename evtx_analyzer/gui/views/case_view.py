@@ -43,7 +43,7 @@ class CaseView(View):
         head.grid(row=0, column=0, columnspan=2, sticky="ew", padx=28, pady=(26, 18))
         head.grid_columnconfigure(0, weight=1)
         SectionTitle(head, "Gestión del caso",
-                     "Etapas 1-3 · Registro del caso, identificación de la evidencia y "
+                     "Registro del caso, identificación de la evidencia y "
                      "verificación de integridad").grid(row=0, column=0, sticky="w")
         open_box = ctk.CTkFrame(head, fg_color="transparent")
         open_box.grid(row=0, column=1, sticky="e")

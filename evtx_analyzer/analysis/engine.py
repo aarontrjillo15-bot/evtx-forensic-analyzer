@@ -1,4 +1,4 @@
-"""Orquestador del análisis forense (Etapas 4 y 5).
+"""Orquestador del análisis forense (parser + motor de correlación).
 
 ``ForensicAnalyzer`` es el único punto de entrada que necesitan la GUI y el
 generador de informes::

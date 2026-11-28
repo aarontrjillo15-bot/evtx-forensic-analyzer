@@ -40,18 +40,18 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", metavar="subcomando")
     sub.add_parser("gui", help="Abrir la interfaz gráfica (por defecto)")
 
-    p = sub.add_parser("nuevo-caso", help="Etapa 1: registrar un caso")
+    p = sub.add_parser("nuevo-caso", help="registrar un caso")
     p.add_argument("--numero")
     p.add_argument("--nombre", required=True)
     p.add_argument("--investigador", required=True)
     p.add_argument("--descripcion", default="")
     p.add_argument("--observaciones", default="")
 
-    p = sub.add_parser("registrar", help="Etapas 2 y 3: identificar evidencia y hash PRE")
+    p = sub.add_parser("registrar", help="identificar evidencia y calcular el hash PRE")
     p.add_argument("--numero", required=True)
     p.add_argument("archivo")
 
-    p = sub.add_parser("analizar", help="Etapas 4 y 5: parsing, timeline, sesiones y hallazgos "
+    p = sub.add_parser("analizar", help="parsing, timeline, sesiones y hallazgos "
                                         "(ejecución desatendida)")
     p.add_argument("--numero", required=True)
     p.add_argument("evidencia_id", nargs="?",
@@ -59,11 +59,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--todos", action="store_true",
                    help="incluir eventos fuera del catálogo forense en la timeline")
 
-    p = sub.add_parser("verificar", help="Etapa 3: hash POST y dictamen de integridad")
+    p = sub.add_parser("verificar", help="hash POST y dictamen de integridad")
     p.add_argument("--numero", required=True)
     p.add_argument("evidencia_id")
 
-    p = sub.add_parser("informe", help="Etapa 6: análisis completo del caso e informe pericial")
+    p = sub.add_parser("informe", help="análisis completo del caso e informe pericial")
     p.add_argument("--numero", required=True)
     p.add_argument("--formatos", default="html,pdf,json,csv",
                    help="lista separada por comas: html, pdf, json, csv")

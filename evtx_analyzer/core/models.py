@@ -1,9 +1,9 @@
 """Modelo de datos de eventos EVTX y hallazgos.
 
 ``EvtxEvent`` es la representación normalizada e independiente del parser de un
-registro de Windows Event Log. El parser (Fase 2) convierte cada registro XML
-de python-evtx en un ``EvtxEvent``; los detectores (Fase 3) y el informe
-(Fase 5) solo trabajan con este modelo, nunca con XML crudo.
+registro de Windows Event Log. El parser convierte cada registro XML
+de python-evtx en un ``EvtxEvent``; los detectores y el informe
+solo trabajan con este modelo, nunca con XML crudo.
 
 ``Finding`` representa un hallazgo forense: una o varias evidencias correlacionadas
 que el investigador debe revisar (p. ej. fuerza bruta, borrado de logs).

@@ -1,4 +1,4 @@
-"""Etapa 2: identificación de la evidencia.
+"""Identificación de la evidencia.
 
 Documenta el archivo .evtx antes de analizarlo: nombre, tamaño, ruta de origen,
 marcas de tiempo del sistema de archivos y la cabecera binaria del formato
@@ -22,7 +22,7 @@ Estructura de la cabecera (4096 bytes, se usan los primeros 128):
     124  4    CRC32 de los primeros 120 bytes
 
 Campos que solo se conocen tras el parsing (sistema operativo, equipo, canal,
-rango temporal) se completan en la Fase 2 mediante ``EvidenceItem.enrich``.
+rango temporal) se completan tras el parsing mediante ``EvidenceItem.enrich``.
 """
 
 from __future__ import annotations
@@ -152,7 +152,7 @@ class EvidenceItem:
     acquisition_os: str = field(default_factory=lambda: f"{platform.system()} {platform.release()}")
     header: Optional[EvtxHeaderInfo] = None
     hashes: list[HashRecord] = field(default_factory=list)
-    # Completados tras el parsing (Fase 2):
+    # Completados tras el parsing:
     source_computer: str = ""
     source_os: str = ""
     channels: list[str] = field(default_factory=list)
@@ -183,7 +183,7 @@ class EvidenceItem:
     def enrich(self, *, computer: str = "", os_name: str = "", channels=None,
                first_event=None, last_event=None, total_records: int = 0,
                users=None) -> None:
-        """Completa la ficha con datos obtenidos durante el análisis (Fase 2)."""
+        """Completa la ficha con datos obtenidos durante el análisis."""
         self.source_computer = computer or self.source_computer
         self.source_os = os_name or self.source_os
         self.channels = sorted(set(channels or self.channels))

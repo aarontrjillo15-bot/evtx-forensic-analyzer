@@ -42,7 +42,7 @@ class ThreatsView(View):
         head.grid(row=0, column=0, sticky="ew", padx=28, pady=(26, 12))
         head.grid_columnconfigure(0, weight=1)
         SectionTitle(head, "Centro de amenazas",
-                     "Etapa 5 · Hallazgos correlacionados y mapeados a MITRE ATT&CK").grid(
+                     "Hallazgos correlacionados y mapeados a MITRE ATT&CK").grid(
             row=0, column=0, sticky="w")
         self.counter = ctk.CTkLabel(head, text="", font=T.font(13), text_color=T.TEXT_MUTED)
         self.counter.grid(row=0, column=1, sticky="e")
