@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import tkinter as tk
+import weakref
 from tkinter import ttk
 from typing import Callable, Iterable, Optional, Sequence
 
@@ -11,6 +12,10 @@ import customtkinter as ctk
 
 from ..core.models import Severity
 from . import theme as T
+
+# Widgets nativos (Canvas, ttk) que no siguen solos el modo de apariencia.
+_CHARTS: "weakref.WeakSet[tk.Canvas]" = weakref.WeakSet()
+_TREES: "weakref.WeakSet[ttk.Treeview]" = weakref.WeakSet()
 
 
 # ---------------------------------------------------------------------------
@@ -73,6 +78,13 @@ class EmptyState(ctk.CTkFrame):
 # Botones, badges, campos
 # ---------------------------------------------------------------------------
 
+def segmented_style() -> dict:
+    """Colores comunes de CTkSegmentedButton / pestañas legibles en ambos modos."""
+    return dict(selected_color=T.SEG_SELECTED, selected_hover_color=T.SEG_SELECTED_HOVER,
+                unselected_color=T.SURFACE_ALT, unselected_hover_color=T.SURFACE_HOVER,
+                fg_color=T.SURFACE_ALT, text_color=T.SEG_TEXT)
+
+
 def primary_button(master, text: str, command, width: int = 0, **kw) -> ctk.CTkButton:
     return ctk.CTkButton(master, text=text, command=command, height=36, corner_radius=8,
                          fg_color=T.ACCENT, hover_color=T.ACCENT_HOVER,
@@ -87,7 +99,7 @@ def ghost_button(master, text: str, command, width: int = 0, **kw) -> ctk.CTkBut
 
 
 class Badge(ctk.CTkLabel):
-    def __init__(self, master, text: str, color: str, soft: Optional[str] = None, size: int = 11):
+    def __init__(self, master, text: str, color: T.Color, soft: Optional[T.Color] = None, size: int = 11):
         super().__init__(master, text=f"  {text}  ", font=T.font(size, "bold"),
                          text_color=color, fg_color=soft or T.SURFACE_ALT, corner_radius=6,
                          height=22)
@@ -185,11 +197,11 @@ class HashRow(ctk.CTkFrame):
         self.value.grid(row=0, column=1, sticky="ew", pady=8)
         self.button = ctk.CTkButton(self, text="Copiar", width=70, height=26, corner_radius=6,
                                     fg_color=T.SURFACE_HOVER, hover_color=T.BORDER,
-                                    font=T.font(12), command=self.copy)
+                                    text_color=T.TEXT, font=T.font(12), command=self.copy)
         self.button.grid(row=0, column=2, padx=8)
         self._full = ""
 
-    def set(self, value: str, color: str = T.TEXT) -> None:
+    def set(self, value: str, color: T.Color = T.TEXT) -> None:
         self._full = value or ""
         self.value.configure(text=value or "—", text_color=color)
 
@@ -208,9 +220,15 @@ class HashRow(ctk.CTkFrame):
 # ---------------------------------------------------------------------------
 
 class _CanvasChart(tk.Canvas):
-    def __init__(self, master, height: int = 200, bg: str = T.SURFACE):
-        super().__init__(master, height=height, bg=bg, highlightthickness=0, bd=0)
+    def __init__(self, master, height: int = 200, bg=T.SURFACE):
+        super().__init__(master, height=height, bg=T.c(bg), highlightthickness=0, bd=0)
+        self._bg = bg
         self.bind("<Configure>", lambda e: self.redraw())
+        _CHARTS.add(self)
+
+    def retheme(self) -> None:
+        self.configure(bg=T.c(self._bg))
+        self.redraw()
 
     def redraw(self) -> None:  # pragma: no cover - dibujo
         raise NotImplementedError
@@ -236,7 +254,7 @@ class HBarChart(_CanvasChart):
         w, h = self.winfo_width(), self.winfo_height()
         if w < 50 or not self.items:
             if not self.items:
-                self.create_text(w / 2, h / 2, text="Sin datos", fill=T.TEXT_FAINT,
+                self.create_text(w / 2, h / 2, text="Sin datos", fill=T.c(T.TEXT_FAINT),
                                  font=self._font(11))
             return
         n = len(self.items)
@@ -246,15 +264,15 @@ class HBarChart(_CanvasChart):
         x0, x1 = self.label_width, w - 56
         for i, (label, value, color) in enumerate(self.items):
             cy = i * row_h + row_h / 2
-            self.create_text(0, cy, text=label, anchor="w", fill=T.TEXT_MUTED, font=self._font(10))
-            self.create_rectangle(x0, cy - bar_h / 2, x1, cy + bar_h / 2, fill=T.SURFACE_ALT,
+            self.create_text(0, cy, text=label, anchor="w", fill=T.c(T.TEXT_MUTED), font=self._font(10))
+            self.create_rectangle(x0, cy - bar_h / 2, x1, cy + bar_h / 2, fill=T.c(T.SURFACE_ALT),
                                   outline="")
             bw = (x1 - x0) * value / maxv
             if bw > 0:
                 self.create_rectangle(x0, cy - bar_h / 2, x0 + max(bw, 3), cy + bar_h / 2,
-                                      fill=color, outline="")
+                                      fill=T.c(color), outline="")
             self.create_text(w - 4, cy, text=f"{value:,}".replace(",", "."), anchor="e",
-                             fill=T.TEXT, font=self._font(10, "bold"))
+                             fill=T.c(T.TEXT), font=self._font(10, "bold"))
 
 
 class DonutChart(_CanvasChart):
@@ -282,7 +300,7 @@ class DonutChart(_CanvasChart):
         box = (x0 + thickness / 2, y0 + thickness / 2, x0 + size - thickness / 2,
                y0 + size - thickness / 2)
         if not total:
-            self.create_oval(*box, outline=T.SURFACE_ALT, width=thickness)
+            self.create_oval(*box, outline=T.c(T.SURFACE_ALT), width=thickness)
         else:
             start = 90.0
             for _, value, color in self.items:
@@ -290,21 +308,21 @@ class DonutChart(_CanvasChart):
                     continue
                 extent = -360.0 * value / total
                 if abs(extent) >= 359.9:
-                    self.create_oval(*box, outline=color, width=thickness)
+                    self.create_oval(*box, outline=T.c(color), width=thickness)
                 else:
                     self.create_arc(*box, start=start, extent=extent, style="arc",
-                                    outline=color, width=thickness)
+                                    outline=T.c(color), width=thickness)
                 start += extent
-        self.create_text(w / 2, h / 2 - 8, text=f"{total:,}".replace(",", "."), fill=T.TEXT,
+        self.create_text(w / 2, h / 2 - 8, text=f"{total:,}".replace(",", "."), fill=T.c(T.TEXT),
                          font=self._font(18, "bold"))
-        self.create_text(w / 2, h / 2 + 14, text=self.center_label, fill=T.TEXT_MUTED,
+        self.create_text(w / 2, h / 2 + 14, text=self.center_label, fill=T.c(T.TEXT_MUTED),
                          font=self._font(10))
 
 
 class ColumnChart(_CanvasChart):
     """Columnas verticales para actividad temporal: [(etiqueta_eje, valor)]."""
 
-    def __init__(self, master, height: int = 160, color: str = T.ACCENT, **kw):
+    def __init__(self, master, height: int = 160, color: T.Color = T.ACCENT, **kw):
         super().__init__(master, height=height, **kw)
         self.items: list[tuple[str, int]] = []
         self.color = color
@@ -319,7 +337,7 @@ class ColumnChart(_CanvasChart):
         if w < 50:
             return
         if not self.items:
-            self.create_text(w / 2, h / 2, text="Sin datos", fill=T.TEXT_FAINT, font=self._font(11))
+            self.create_text(w / 2, h / 2, text="Sin datos", fill=T.c(T.TEXT_FAINT), font=self._font(11))
             return
         base = h - 22
         maxv = max(v for _, v in self.items) or 1
@@ -328,18 +346,18 @@ class ColumnChart(_CanvasChart):
         bw = max(2, min(26, slot * 0.7))
         for y in (0.5, 1.0):
             yy = base - (base - 10) * y
-            self.create_line(0, yy, w, yy, fill=T.DIVIDER, dash=(2, 4))
+            self.create_line(0, yy, w, yy, fill=T.c(T.DIVIDER), dash=(2, 4))
         self.create_text(2, 10, text=f"{maxv:,}".replace(",", "."), anchor="nw",
-                         fill=T.TEXT_FAINT, font=self._font(9))
+                         fill=T.c(T.TEXT_FAINT), font=self._font(9))
         step = max(1, math.ceil(n / 8))
         for i, (label, value) in enumerate(self.items):
             cx = slot * i + slot / 2
             bh = (base - 10) * value / maxv
             if value:
                 self.create_rectangle(cx - bw / 2, base - max(bh, 2), cx + bw / 2, base,
-                                      fill=self.color, outline="")
+                                      fill=T.c(self.color), outline="")
             if i % step == 0:
-                self.create_text(cx, base + 12, text=label, fill=T.TEXT_FAINT, font=self._font(9))
+                self.create_text(cx, base + 12, text=label, fill=T.c(T.TEXT_FAINT), font=self._font(9))
 
 
 class RiskGauge(_CanvasChart):
@@ -365,15 +383,15 @@ class RiskGauge(_CanvasChart):
         seg = 180 / len(order)
         for i, sev in enumerate(order):
             active = self.severity is not None and sev <= self.severity
-            color = T.SEVERITY_COLORS[sev] if active else T.SURFACE_ALT
+            color = T.c(T.SEVERITY_COLORS[sev]) if active else T.c(T.SURFACE_ALT)
             self.create_arc(*box, start=180 - i * seg - 1, extent=-(seg - 2), style="arc",
-                            outline=color, width=14)
+                            outline=T.c(color), width=14)
         if self.severity is not None:
             idx = order.index(self.severity)
             ang = math.radians(180 - (idx + 0.5) * seg)
             nx, ny = cx + (r - 24) * math.cos(ang), cy - (r - 24) * math.sin(ang)
-            self.create_line(cx, cy, nx, ny, fill=T.TEXT, width=3, capstyle="round")
-            self.create_oval(cx - 6, cy - 6, cx + 6, cy + 6, fill=T.TEXT, outline="")
+            self.create_line(cx, cy, nx, ny, fill=T.c(T.TEXT), width=3, capstyle="round")
+            self.create_oval(cx - 6, cy - 6, cx + 6, cy + 6, fill=T.c(T.TEXT), outline="")
 
 
 # ---------------------------------------------------------------------------
@@ -393,18 +411,40 @@ def style_treeview(root) -> None:
     style = ttk.Style(root)
     style.theme_use("clam")
     # Tamaños en píxeles (negativos) para que ttk escale igual que CustomTkinter.
-    style.configure("Dark.Treeview", background=T.SURFACE, fieldbackground=T.SURFACE,
-                    foreground=T.TEXT, rowheight=int(30 * sc), borderwidth=0, relief="flat",
+    style.configure("Dark.Treeview", background=T.c(T.SURFACE), fieldbackground=T.c(T.SURFACE),
+                    foreground=T.c(T.TEXT), rowheight=int(30 * sc), borderwidth=0, relief="flat",
                     font=(T.FONT_FAMILY, -int(13 * sc)))
-    style.configure("Dark.Treeview.Heading", background=T.SURFACE_ALT, foreground=T.TEXT_MUTED,
-                    relief="flat", borderwidth=0, font=(T.FONT_FAMILY, -int(12 * sc), "bold"),
+    style.configure("Dark.Treeview.Heading", background=T.c(T.SURFACE_ALT),
+                    foreground=T.c(T.TEXT_MUTED), relief="flat", borderwidth=0,
+                    font=(T.FONT_FAMILY, -int(12 * sc), "bold"),
                     padding=(int(8 * sc), int(6 * sc)))
-    style.map("Dark.Treeview.Heading", background=[("active", T.SURFACE_HOVER)])
-    style.map("Dark.Treeview", background=[("selected", T.ACCENT_SOFT)],
-              foreground=[("selected", T.TEXT)])
+    style.map("Dark.Treeview.Heading", background=[("active", T.c(T.SURFACE_HOVER))])
+    style.map("Dark.Treeview", background=[("selected", T.c(T.ACCENT_SOFT))],
+              foreground=[("selected", T.c(T.TEXT))])
     style.layout("Dark.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
-    style.configure("Dark.Vertical.TScrollbar", background=T.SURFACE_ALT, troughcolor=T.SURFACE,
-                    bordercolor=T.SURFACE, arrowcolor=T.TEXT_MUTED, relief="flat")
+
+
+def _tag_tree(tree: ttk.Treeview) -> None:
+    for sev, color in T.SEVERITY_COLORS.items():
+        tree.tag_configure(f"sev{int(sev)}",
+                           foreground=T.c(color) if sev >= Severity.MEDIUM else T.c(T.TEXT))
+    tree.tag_configure("odd", background=T.c(T.ROW_ALT))
+    tree.tag_configure("even", background=T.c(T.SURFACE))
+
+
+def apply_native_theme(root) -> None:
+    """Re-aplica colores a ttk y Canvas tras cambiar el modo claro/oscuro."""
+    style_treeview(root)
+    for tree in list(_TREES):
+        try:
+            _tag_tree(tree)
+        except tk.TclError:
+            pass
+    for chart in list(_CHARTS):
+        try:
+            chart.retheme()
+        except tk.TclError:
+            pass
 
 
 def make_table(master, columns: Sequence[tuple[str, str, int, str]], height: int = 10):
@@ -424,9 +464,8 @@ def make_table(master, columns: Sequence[tuple[str, str, int, str]], height: int
     sb.grid(row=0, column=1, sticky="ns")
     frame.grid_rowconfigure(0, weight=1)
     frame.grid_columnconfigure(0, weight=1)
-    for sev, color in T.SEVERITY_COLORS.items():
-        tree.tag_configure(f"sev{int(sev)}", foreground=color if sev >= Severity.MEDIUM else T.TEXT)
-    tree.tag_configure("odd", background="#1a1d23")
+    _tag_tree(tree)
+    _TREES.add(tree)
     return frame, tree
 
 
@@ -452,7 +491,7 @@ class AlertDialog(ctk.CTkToplevel):
         head = ctk.CTkFrame(wrap, fg_color="transparent")
         head.pack(fill="x")
         ctk.CTkLabel(head, text=icon, width=36, height=36, corner_radius=18, fg_color=color,
-                     text_color="#ffffff", font=T.font(16, "bold")).pack(side="left")
+                     text_color=T.ON_ACCENT, font=T.font(16, "bold")).pack(side="left")
         ctk.CTkLabel(head, text=title, font=T.font(16, "bold"), text_color=T.TEXT).pack(
             side="left", padx=12)
         ctk.CTkLabel(wrap, text=message, font=T.font(13), text_color=T.TEXT_MUTED,

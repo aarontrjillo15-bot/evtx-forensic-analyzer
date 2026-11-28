@@ -253,7 +253,7 @@ class CaseView(View):
         badges = ctk.CTkFrame(row, fg_color="transparent")
         badges.grid(row=0, column=2, rowspan=2, padx=10)
         if h and h.is_dirty:
-            Badge(badges, "DIRTY", T.WARNING, "#2c2312").pack(side="left", padx=2)
+            Badge(badges, "DIRTY", T.WARNING, T.WARNING_SOFT).pack(side="left", padx=2)
         if h and not h.checksum_valid:
             Badge(badges, "CRC ✕", T.DANGER, T.DANGER_SOFT).pack(side="left", padx=2)
         res = self.ctl.integrity.get(item.evidence_id)
@@ -335,11 +335,11 @@ class CaseView(View):
                              f"{pre.duration_seconds:.2f} s. Se verificará de nuevo al terminar "
                              "el análisis.")
         elif res.is_intact:
-            self._set_status("✓", "#ffffff", T.SUCCESS, "Evidencia íntegra",
+            self._set_status("✓", T.ON_ACCENT, T.SUCCESS, "Evidencia íntegra",
                              f"Los hashes PRE y POST coinciden en MD5, SHA-1 y SHA-256 "
                              f"({res.current.computed_at:%Y-%m-%d %H:%M:%S} UTC).")
         else:
-            self._set_status("✕", "#ffffff", T.DANGER, "Integridad comprometida",
+            self._set_status("✕", T.ON_ACCENT, T.DANGER, "Integridad comprometida",
                              res.verdict)
 
     def _set_status(self, icon, fg, bg, title, sub) -> None:

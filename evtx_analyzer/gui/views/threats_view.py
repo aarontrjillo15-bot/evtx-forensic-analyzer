@@ -85,7 +85,7 @@ class ThreatsView(View):
                 text=f"{label}  {n}", fg_color=color if active else T.SURFACE,
                 hover_color=T.SURFACE_HOVER if not active else color,
                 border_color=color if active or n else T.BORDER,
-                text_color="#ffffff" if active else (T.TEXT if n else T.TEXT_FAINT))
+                text_color=T.ON_ACCENT if active else (T.TEXT if n else T.TEXT_FAINT))
 
     # --- tarjetas -------------------------------------------------------------------------------
     def refresh(self) -> None:
@@ -144,12 +144,12 @@ class ThreatsView(View):
         mitre = ctk.CTkFrame(card, fg_color="transparent")
         mitre.grid(row=2, column=1, sticky="ew", padx=16, pady=(6, 2))
         for code, name in split_mitre(f.mitre_attack):
-            chip = ctk.CTkFrame(mitre, fg_color="#1f1830", corner_radius=6)
+            chip = ctk.CTkFrame(mitre, fg_color=T.MITRE_BG, corner_radius=6)
             chip.pack(side="left", padx=(0, 6))
-            ctk.CTkLabel(chip, text=code, font=T.font(11, "bold"), text_color="#c084fc").pack(
+            ctk.CTkLabel(chip, text=code, font=T.font(11, "bold"), text_color=T.MITRE_CODE).pack(
                 side="left", padx=(8, 4), pady=3)
             if name:
-                ctk.CTkLabel(chip, text=name, font=T.font(11), text_color="#d8b4fe").pack(
+                ctk.CTkLabel(chip, text=name, font=T.font(11), text_color=T.MITRE_NAME).pack(
                     side="left", padx=(0, 8))
             chip.bind("<Button-1>", lambda e, c=code: self._open_mitre(c))
         ctk.CTkLabel(card, text=f.description, font=T.font(12), text_color=T.TEXT_MUTED,

@@ -12,9 +12,10 @@ from .. import __app_name__, __version__
 from ..core.case_manager import CaseValidationError
 from ..core.evidence import InvalidEvidenceError
 from ..parser.evtx_reader import EvtxReadError
+from . import settings
 from . import theme as T
 from .controller import AppController
-from .widgets import AlertDialog, Toast, style_treeview
+from .widgets import AlertDialog, Toast, apply_native_theme, segmented_style, style_treeview
 from .workers import Reporter, TaskRunner
 
 try:  # Drag & drop nativo (opcional)
@@ -62,9 +63,11 @@ def friendly_error(exc: BaseException) -> tuple[str, str]:
 
 
 class EvtxApp(_Base):
-    def __init__(self, controller: Optional[AppController] = None):
+    def __init__(self, controller: Optional[AppController] = None,
+                 appearance: Optional[str] = None):
+        appearance = appearance or settings.load()["appearance"]
+        ctk.set_appearance_mode(appearance if appearance in T.MODES else "dark")
         super().__init__()
-        ctk.set_appearance_mode("dark")
         T.init_fonts(self)
         style_treeview(self)
         self.controller = controller or AppController()
@@ -112,7 +115,7 @@ class EvtxApp(_Base):
         brand = ctk.CTkFrame(bar, fg_color="transparent")
         brand.grid(row=0, column=0, sticky="ew", padx=18, pady=(22, 18))
         ctk.CTkLabel(brand, text="◆", width=38, height=38, corner_radius=10, fg_color=T.ACCENT,
-                     text_color="#ffffff", font=T.font(18, "bold")).pack(side="left")
+                     text_color=T.ON_ACCENT, font=T.font(18, "bold")).pack(side="left")
         names = ctk.CTkFrame(brand, fg_color="transparent")
         names.pack(side="left", padx=10)
         ctk.CTkLabel(names, text="EVTX Forensic", font=T.font(15, "bold"),
@@ -155,8 +158,20 @@ class EvtxApp(_Base):
                                            corner_radius=6, height=22)
         self.pill_integrity.pack(side="left", padx=2)
 
+        # Selector de tema
+        mode_box = ctk.CTkFrame(bar, fg_color="transparent")
+        mode_box.grid(row=4, column=0, sticky="ew", padx=14, pady=(0, 8))
+        ctk.CTkLabel(mode_box, text="APARIENCIA", font=T.font(10, "bold"),
+                     text_color=T.TEXT_FAINT).pack(anchor="w", padx=2, pady=(0, 4))
+        self.mode_switch = ctk.CTkSegmentedButton(
+            mode_box, values=["☾  Oscuro", "☀  Claro"], height=32, font=T.font(12),
+            **segmented_style(),
+            command=lambda v: self.set_appearance("light" if "Claro" in v else "dark"))
+        self.mode_switch.pack(fill="x")
+        self.mode_switch.set("☀  Claro" if not T.is_dark() else "☾  Oscuro")
+
         ctk.CTkLabel(bar, text=f"v{__version__} · ISO/IEC 27037 · NIST SP 800-86",
-                     font=T.font(10), text_color=T.TEXT_FAINT).grid(row=4, column=0, pady=(0, 14))
+                     font=T.font(10), text_color=T.TEXT_FAINT).grid(row=5, column=0, pady=(0, 14))
 
     def _build_statusbar(self) -> None:
         sb = ctk.CTkFrame(self, fg_color=T.SIDEBAR, corner_radius=0, height=40)
@@ -176,6 +191,17 @@ class EvtxApp(_Base):
                                         fg_color=T.SURFACE_ALT, hover_color=T.DANGER_SOFT,
                                         text_color=T.TEXT, font=T.font(12),
                                         command=self._cancel_task)
+
+    # --- apariencia ---------------------------------------------------------------------
+    def set_appearance(self, mode: str, persist: bool = True) -> None:
+        """Alterna entre modo oscuro y claro sin reiniciar la aplicación."""
+        if mode not in T.MODES:
+            return
+        ctk.set_appearance_mode(mode)
+        apply_native_theme(self)  # Canvas y tablas ttk no siguen solos el modo
+        self.mode_switch.set("☀  Claro" if mode == "light" else "☾  Oscuro")
+        if persist:
+            settings.save(appearance=mode)
 
     # --- navegación ---------------------------------------------------------------------
     def show(self, key: str) -> None:
@@ -200,7 +226,7 @@ class EvtxApp(_Base):
         self.case_title.configure(text=st["title"])
         self.case_sub.configure(text=st["subtitle"])
         states = {"idle": ("SIN CASO", T.TEXT_MUTED, T.SURFACE_ALT),
-                  "empty": ("SIN EVIDENCIA", T.WARNING, "#2c2312"),
+                  "empty": ("SIN EVIDENCIA", T.WARNING, T.WARNING_SOFT),
                   "ready": (f"{st.get('evidence', 0)} EVIDENCIA(S)", T.ACCENT, T.ACCENT_SOFT),
                   "analyzed": ("ANALIZADO", T.SUCCESS, T.SUCCESS_SOFT)}
         text, fg, bg = states[st["state"]]
@@ -306,8 +332,8 @@ class EvtxApp(_Base):
         self.destroy()
 
 
-def run(cases_dir: str = "cases") -> None:
-    app = EvtxApp(AppController(cases_dir))
+def run(cases_dir: str = "cases", appearance: Optional[str] = None) -> None:
+    app = EvtxApp(AppController(cases_dir), appearance)
     app.mainloop()
 
 

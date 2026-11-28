@@ -8,7 +8,7 @@ from ...core.models import EvtxEvent, Severity
 from .. import theme as T
 from ..controller import TimelineQuery, fmt_int, parse_date, parse_event_ids
 from ..widgets import (Badge, EmptyState, SectionTitle, clear_entry, ghost_button, make_table,
-                       primary_button, severity_badge)
+                       primary_button, segmented_style, severity_badge)
 from .base import View
 
 PAGE_SIZES = ("100", "250", "500")
@@ -72,10 +72,7 @@ class TimelineView(View):
         self.f_ids = _entry(row, "Event ID: 4624, 4625", 150)
         self.f_ids.pack(side="left", padx=6)
         self.f_sev = ctk.CTkSegmentedButton(row, values=list(SEVERITY_FILTERS), height=34,
-                                            font=T.font(12), selected_color=T.ACCENT,
-                                            selected_hover_color=T.ACCENT_HOVER,
-                                            unselected_color=T.SURFACE_ALT,
-                                            fg_color=T.SURFACE_ALT,
+                                            font=T.font(12), **segmented_style(),
                                             command=lambda v: self.apply())
         self.f_sev.set("Todas")
         self.f_sev.pack(side="left", padx=6)
@@ -102,7 +99,7 @@ class TimelineView(View):
         self.scope_label.pack(side="left", padx=12, pady=6)
         ctk.CTkButton(self.scope, text="✕ Quitar", width=80, height=24, corner_radius=6,
                       fg_color="transparent", hover_color=T.SURFACE_HOVER, font=T.font(12),
-                      command=self.clear).pack(side="right", padx=6)
+                      text_color=T.ACCENT, command=self.clear).pack(side="right", padx=6)
         for e in (self.f_text, self.f_ids, self.f_user, self.f_from, self.f_to):
             e.bind("<Return>", lambda ev: self.apply())
 
@@ -177,6 +174,9 @@ class TimelineView(View):
         self.prev_btn.pack(side="right")
         self.size = ctk.CTkOptionMenu(pager, values=list(PAGE_SIZES), width=80, height=30,
                                       fg_color=T.SURFACE_ALT, button_color=T.BORDER,
+                                      button_hover_color=T.SURFACE_HOVER, text_color=T.TEXT,
+                                      dropdown_fg_color=T.SURFACE, dropdown_text_color=T.TEXT,
+                                      dropdown_hover_color=T.SURFACE_HOVER,
                                       font=T.font(12), command=self._resize)
         self.size.set(str(self.page_size))
         self.size.pack(side="right", padx=12)
@@ -241,9 +241,11 @@ class TimelineView(View):
         self.ins_badges = ctk.CTkFrame(head, fg_color="transparent")
         self.ins_badges.pack(anchor="w", pady=(6, 0))
         self.tabs = ctk.CTkTabview(panel, fg_color=T.SURFACE, segmented_button_fg_color=T.SURFACE_ALT,
-                                   segmented_button_selected_color=T.ACCENT,
-                                   segmented_button_selected_hover_color=T.ACCENT_HOVER,
+                                   segmented_button_selected_color=T.SEG_SELECTED,
+                                   segmented_button_selected_hover_color=T.SEG_SELECTED_HOVER,
                                    segmented_button_unselected_color=T.SURFACE_ALT,
+                                   segmented_button_unselected_hover_color=T.SURFACE_HOVER,
+                                   text_color=T.SEG_TEXT,
                                    command=self._on_tab)
         self.tabs.grid(row=1, column=0, sticky="nsew", padx=8, pady=(0, 8))
         t_det = self.tabs.add("Detalles")
@@ -260,10 +262,11 @@ class TimelineView(View):
         self.copy_xml_btn = ctk.CTkButton(bar, text="Copiar XML", width=96, height=26,
                                           corner_radius=6, fg_color=T.SURFACE_HOVER,
                                           hover_color=T.BORDER, font=T.font(12),
+                                          text_color=T.TEXT, text_color_disabled=T.TEXT_FAINT,
                                           command=self._copy_xml)
         self.copy_xml_btn.pack(side="right")
         self.xml = ctk.CTkTextbox(t_xml, font=T.mono(11), fg_color=T.SURFACE_ALT, corner_radius=8,
-                                  wrap="none", text_color="#c9d1d9")
+                                  wrap="none", text_color=T.CODE_TEXT)
         self.xml.pack(fill="both", expand=True)
 
     def _kv(self, parent, key: str, value: str, mono: bool = False) -> None:

@@ -49,7 +49,7 @@ class DashboardView(View):
 
         self.k_events = KpiCard(root, "Total de eventos", "▤", T.ACCENT)
         self.k_critical = KpiCard(root, "Alertas críticas", "⚠", T.DANGER)
-        self.k_users = KpiCard(root, "Usuarios únicos", "◉", "#a855f7")
+        self.k_users = KpiCard(root, "Usuarios únicos", "◉", T.PURPLE)
         self.k_span = KpiCard(root, "Duración de la evidencia", "◷", T.SUCCESS)
         for i, k in enumerate((self.k_events, self.k_critical, self.k_users, self.k_span)):
             k.grid(row=1, column=i, sticky="nsew", padx=(28 if i == 0 else 8, 28 if i == 3 else 8),
