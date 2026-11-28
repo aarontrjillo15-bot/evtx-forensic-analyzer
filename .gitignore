@@ -18,7 +18,7 @@ htmlcov/
 *.log
 logs/
 *.tmp
-preview_CASO-*.html
+preview_*.html
 
 # IDE / SO
 .vscode/
@@ -26,10 +26,31 @@ preview_CASO-*.html
 .DS_Store
 Thumbs.db
 
-# Datos de casos generados localmente (no versionar evidencia real)
+# Datos de casos generados localmente (no versionar evidencia real ni informes)
 cases/*
 !cases/.gitkeep
 reports/
+exports/
+
+# Informes periciales generados: contienen datos del caso y nunca se versionan.
+Informe_*.html
+Informe_*.pdf
+Informe_*.json
+Informe_*.csv
+informe_*.html
+informe_*.pdf
+informe_*.json
+informe_*.csv
+*_hallazgos.csv
+*_timeline.csv
+*_evidencias.csv
+*_integridad.csv
+*_custodia.csv
+*_cuentas.csv
+*_usuario_activo.csv
+*_conclusiones.csv
+report_options.json
+docs/informe_muestra/
 
 # Evidencia: nunca versionar .evtx reales. Solo se versionan las muestras públicas
 # documentadas (con origen, licencia y SHA-256) en tests/fixtures/README.md.
