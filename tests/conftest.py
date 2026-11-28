@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
 def build_evtx_header(next_record_id: int = 151, chunks: int = 2, flags: int = 0) -> bytes:
