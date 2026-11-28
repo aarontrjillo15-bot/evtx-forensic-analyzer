@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="{{ meta.tool }} {{ meta.tool_version }}">
+<title>{{ meta.case_number }} · {{ meta.title }}</title>
+<style>
+  :root {
+    --ink: #111827; --muted: #4b5563; --faint: #6b7280; --line: #d9dee7; --soft: #f4f6f9;
+    --accent: #1d4ed8; --accent-soft: #e8efff;
+    --critical: #dc2626; --critical-soft: #fde8e8;
+    --high: #c2410c; --high-soft: #ffedd5;
+    --medium: #b45309; --medium-soft: #fef3c7;
+    --low: #2563eb; --low-soft: #dbeafe;
+    --info: #0f766e; --info-soft: #ccfbf1;
+    --ok: #15803d; --ok-soft: #dcfce7;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: #e9edf3; color: var(--ink);
+         font: 14px/1.55 "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  .page { max-width: 1040px; margin: 24px auto; background: #fff; padding: 48px 56px;
+          box-shadow: 0 2px 18px rgba(15, 23, 42, .08); border-radius: 6px; }
+  h1, h2, h3 { line-height: 1.25; margin: 0; }
+  h2 { font-size: 20px; padding: 10px 0 8px; border-bottom: 2px solid var(--ink); margin: 40px 0 16px;
+       display: flex; gap: 12px; align-items: baseline; }
+  h2 .num { color: var(--accent); font-variant-numeric: tabular-nums; }
+  h3 { font-size: 15px; margin: 22px 0 8px; color: var(--ink); }
+  p { margin: 6px 0 10px; }
+  .muted { color: var(--muted); } .faint { color: var(--faint); font-size: 12px; }
+  code, .mono { font-family: Consolas, "Cascadia Mono", "DejaVu Sans Mono", monospace; font-size: 12px; }
+  .hash { word-break: break-all; }
+  a { color: var(--accent); }
+
+  /* Portada */
+  .cover { border-bottom: 3px double var(--ink); padding-bottom: 22px; margin-bottom: 8px; }
+  .cover .kicker { text-transform: uppercase; letter-spacing: .14em; font-size: 11px; font-weight: 700;
+                   color: var(--accent); }
+  .cover h1 { font-size: 27px; margin: 6px 0 4px; }
+  .cover .case-name { font-size: 17px; color: var(--muted); margin-bottom: 18px; }
+  .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px 24px; }
+  .meta-grid div span { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
+                        color: var(--faint); font-weight: 600; }
+  .confidential { margin-top: 18px; padding: 8px 12px; font-size: 12px; border-left: 3px solid var(--critical);
+                  background: var(--critical-soft); color: #7f1d1d; }
+
+  /* Índice */
+  nav.toc { background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 14px 20px; margin: 22px 0; }
+  nav.toc h3 { margin: 0 0 6px; }
+  nav.toc ol { margin: 0; padding-left: 22px; columns: 2; column-gap: 32px; }
+  nav.toc li { break-inside: avoid; padding: 2px 0; }
+  nav.toc a { color: var(--ink); text-decoration: none; }
+
+  /* Tablas */
+  .table-wrap { width: 100%; overflow-x: auto; margin: 8px 0 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+  thead th { background: #1f2937; color: #fff; font-weight: 600; font-size: 11.5px;
+             text-transform: uppercase; letter-spacing: .04em; }
+  tbody tr:nth-child(even) td { background: #fafbfc; }
+  table.kv th { width: 30%; background: var(--soft); color: var(--ink); text-transform: none;
+                letter-spacing: 0; font-size: 12.5px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.nowrap { white-space: nowrap; }
+
+  /* Badges */
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
+           letter-spacing: .03em; white-space: nowrap; border: 1px solid transparent; }
+  .sev-CRITICAL { color: var(--critical); background: var(--critical-soft); border-color: #f8b4b4; }
+  .sev-HIGH { color: var(--high); background: var(--high-soft); border-color: #fdba74; }
+  .sev-MEDIUM { color: var(--medium); background: var(--medium-soft); border-color: #fcd34d; }
+  .sev-LOW { color: var(--low); background: var(--low-soft); border-color: #93c5fd; }
+  .sev-INFO { color: var(--info); background: var(--info-soft); border-color: #5eead4; }
+  .ok { color: var(--ok); background: var(--ok-soft); border-color: #86efac; }
+  .fail { color: var(--critical); background: var(--critical-soft); border-color: #f8b4b4; }
+  .pending { color: var(--medium); background: var(--medium-soft); border-color: #fcd34d; }
+  .mitre { color: #6d28d9; background: #f3e8ff; border-color: #d8b4fe; text-decoration: none; }
+
+  /* Bloques */
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 12px 0 18px; }
+  .kpi { border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; }
+  .kpi span { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); font-weight: 600; }
+  .kpi b { display: block; font-size: 24px; margin: 2px 0; }
+  .kpi small { color: var(--muted); }
+  .verdict { display: flex; gap: 16px; align-items: center; padding: 14px 18px; border-radius: 6px;
+             border: 1px solid var(--line); border-left-width: 6px; margin: 10px 0 16px; }
+  .verdict .level { font-size: 22px; font-weight: 800; letter-spacing: .04em; white-space: nowrap; }
+  .verdict.CRITICAL { border-left-color: var(--critical); } .verdict.CRITICAL .level { color: var(--critical); }
+  .verdict.HIGH { border-left-color: var(--high); } .verdict.HIGH .level { color: var(--high); }
+  .verdict.MEDIUM { border-left-color: var(--medium); } .verdict.MEDIUM .level { color: var(--medium); }
+  .verdict.LOW { border-left-color: var(--low); } .verdict.LOW .level { color: var(--low); }
+  .verdict.INFO { border-left-color: var(--info); } .verdict.INFO .level { color: var(--info); }
+  .bars { display: grid; grid-template-columns: 110px 1fr 48px; gap: 6px 10px; align-items: center; font-size: 12.5px; }
+  .bar { height: 10px; background: var(--soft); border-radius: 5px; overflow: hidden; }
+  .bar i { display: block; height: 100%; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .note { background: var(--soft); border-left: 3px solid var(--accent); padding: 10px 14px; margin: 10px 0; font-size: 13px; }
+  .note.good { border-left-color: var(--ok); background: #f0fdf4; }
+  .note.bad { border-left-color: var(--critical); background: #fef2f2; }
+  .finding { border: 1px solid var(--line); border-left: 5px solid var(--line); border-radius: 6px;
+             padding: 12px 16px; margin: 0 0 12px; }
+  .finding.CRITICAL { border-left-color: var(--critical); } .finding.HIGH { border-left-color: var(--high); }
+  .finding.MEDIUM { border-left-color: var(--medium); } .finding.LOW { border-left-color: var(--low); }
+  .finding.INFO { border-left-color: var(--info); }
+  .finding .head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 4px; }
+  .finding h4 { margin: 4px 0; font-size: 14.5px; }
+  .finding dl { display: grid; grid-template-columns: 150px 1fr; gap: 3px 12px; margin: 8px 0 0; font-size: 12.5px; }
+  .finding dt { color: var(--faint); font-weight: 600; }
+  .finding dd { margin: 0; }
+  .signature { margin-top: 48px; display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+  .signature .line { border-top: 1px solid var(--ink); padding-top: 6px; margin-top: 56px; }
+  footer.doc { margin-top: 36px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 11px; color: var(--faint);
+               display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+  @media (max-width: 760px) {
+    .page { padding: 22px 16px; margin: 0; border-radius: 0; }
+    .kpis { grid-template-columns: 1fr 1fr; }
+    .two, .signature { grid-template-columns: 1fr; }
+    nav.toc ol { columns: 1; }
+    .finding dl { grid-template-columns: 1fr; }
+  }
+
+  @page { size: A4; margin: 16mm 14mm 18mm; }
+  @media print {
+    body { background: #fff; font-size: 10.5pt; }
+    .page { box-shadow: none; margin: 0; padding: 0; max-width: none; border-radius: 0; }
+    a { color: inherit; text-decoration: none; }
+    section.sec { break-before: page; page-break-before: always; }
+    h2, h3 { break-after: avoid; page-break-after: avoid; }
+    table { font-size: 8.5pt; }
+    thead { display: table-header-group; }
+    tr, .finding, .kpi, .verdict, .note { break-inside: avoid; page-break-inside: avoid; }
+    .table-wrap { overflow: visible; }
+    thead th, .badge, .bar i, .verdict, .note, .confidential, tbody tr:nth-child(even) td {
+      -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    nav.toc { break-after: page; page-break-after: always; }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+{%- macro sev(name, label) -%}<span class="badge sev-{{ name }}">{{ label }}</span>{%- endmacro %}
+{%- macro check(value) -%}
+  {%- if value is none -%}<span class="badge pending">PENDIENTE</span>
+  {%- elif value -%}<span class="badge ok">✓ COINCIDE</span>
+  {%- else -%}<span class="badge fail">✕ DIFIERE</span>{%- endif -%}
+{%- endmacro %}
+
+<header class="cover">
+  <div class="kicker">Dictamen pericial · {{ meta.standards | join(" · ") }}</div>
+  <h1>{{ meta.title }}</h1>
+  <div class="case-name">{{ meta.case_number }} — {{ meta.case_name }}</div>
+  <div class="meta-grid">
+    <div><span>Perito responsable</span>{{ meta.investigator }}</div>
+    <div><span>Organización</span>{{ meta.organization or "—" }}</div>
+    <div><span>Fecha del análisis</span>{{ case.analysis_date }}</div>
+    <div><span>Informe generado</span>{{ meta.generated_at }}</div>
+    <div><span>Herramienta</span>{{ meta.tool }} v{{ meta.tool_version }}</div>
+    <div><span>Dictamen de riesgo</span>{{ sev(executive.risk_level, executive.risk_label | upper) }}</div>
+  </div>
+  <div class="confidential">Documento confidencial. Contiene información de un proceso de investigación
+    forense; su difusión está limitada a las partes autorizadas.</div>
+</header>
+
+<nav class="toc">
+  <h3>Contenido</h3>
+  <ol>{% for s in meta.sections %}<li><a href="#sec-{{ s.number }}">{{ s.title }}</a></li>{% endfor %}</ol>
+</nav>
+
+{# ---------------------------------------------------------------- 1 #}
+<section class="sec" id="sec-1">
+  <h2><span class="num">1.</span> {{ meta.sections[0].title }}</h2>
+  <div class="table-wrap"><table class="kv">
+    <tr><th>Número de caso</th><td>{{ case.case_number }}</td></tr>
+    <tr><th>Nombre del caso</th><td>{{ case.case_name }}</td></tr>
+    <tr><th>Perito / investigador</th><td>{{ case.investigator }}</td></tr>
+    <tr><th>Organización</th><td>{{ case.organization }}</td></tr>
+    <tr><th>Fecha del análisis</th><td>{{ case.analysis_date }}</td></tr>
+    <tr><th>Apertura del caso</th><td>{{ case.created_at }}</td></tr>
+    <tr><th>Tipo de evidencia</th><td>{{ case.evidence_type }}</td></tr>
+    {% if case.description %}<tr><th>Descripción</th><td>{{ case.description }}</td></tr>{% endif %}
+    {% if case.observations %}<tr><th>Observaciones</th><td>{{ case.observations }}</td></tr>{% endif %}
+    <tr><th>Estado de preservación</th><td>
+      {% if case.preserved %}<span class="badge ok">PRESERVADA</span>{% else %}<span class="badge pending">REVISAR</span>{% endif %}
+      {{ case.preservation_state }}</td></tr>
+  </table></div>
+
+  <h3>Cadena de custodia</h3>
+  <p class="muted">Cada entrada incluye el SHA-256 de la anterior: alterar cualquier registro rompe la cadena.
+    Estado: {% if case.custody_chain_ok %}<span class="badge ok">✓ CADENA VERIFICADA</span>{% else %}<span class="badge fail">✕ CADENA ROTA (entrada {{ case.custody_broken_at }})</span>{% endif %}</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th class="num">#</th><th>Fecha (UTC)</th><th>Responsable</th><th>Acción</th><th>Evidencia</th><th>Detalle</th><th>Hash de la entrada</th></tr></thead>
+    <tbody>{% for e in case.custody %}<tr>
+      <td class="num">{{ e.sequence }}</td><td class="nowrap">{{ e.timestamp }}</td><td>{{ e.actor }}</td>
+      <td class="mono">{{ e.action }}</td><td class="mono">{{ e.evidence_id }}</td><td>{{ e.details }}</td>
+      <td class="mono hash">{{ e.entry_hash[:16] }}…</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+
+{# ---------------------------------------------------------------- 2 #}
+<section class="sec" id="sec-2">
+  <h2><span class="num">2.</span> {{ meta.sections[1].title }}</h2>
+  {% for ev in evidence %}
+  <h3>{{ ev.evidence_id }} · {{ ev.file_name }}</h3>
+  <div class="table-wrap"><table class="kv">
+    <tr><th>Ruta de origen</th><td class="mono">{{ ev.source_path }}</td></tr>
+    <tr><th>Tamaño</th><td>{{ ev.size }} ({{ "{:,}".format(ev.size_bytes).replace(",", ".") }} bytes)</td></tr>
+    <tr><th>Versión EVTX</th><td>{{ ev.evtx_version }} ·
+      {% if ev.header_checksum_valid %}<span class="badge ok">cabecera íntegra</span>{% else %}<span class="badge fail">checksum de cabecera inválido</span>{% endif %}
+      {% if ev.dirty %}<span class="badge pending">DIRTY</span>{% endif %}</td></tr>
+    <tr><th>Fecha de adquisición / registro</th><td>{{ ev.registered_at }} — por {{ ev.registered_by }}</td></tr>
+    <tr><th>Estación de adquisición</th><td>{{ ev.acquisition_host }} ({{ ev.acquisition_os }})</td></tr>
+    <tr><th>Equipo de origen</th><td>{{ ev.source_computer }}{% if ev.source_os != "—" %} · {{ ev.source_os }}{% endif %}</td></tr>
+    <tr><th>Canales</th><td>{{ ev.channels }}</td></tr>
+    <tr><th>Registros</th><td>{{ "{:,}".format(ev.total_records).replace(",", ".") }}</td></tr>
+    <tr><th>Primer / último evento</th><td>{{ ev.first_event }} → {{ ev.last_event }}</td></tr>
+  </table></div>
+  {% else %}<p class="muted">No hay evidencias registradas.</p>{% endfor %}
+</section>
+
+{# ---------------------------------------------------------------- 3 #}
+<section class="sec" id="sec-3">
+  <h2><span class="num">3.</span> {{ meta.sections[2].title }}</h2>
+  <p>Los hashes se calcularon en una sola lectura del archivo antes del procesamiento (PRE) y nuevamente al
+    terminar el análisis (POST). La coincidencia exacta de los tres algoritmos demuestra que la evidencia no
+    fue modificada por la herramienta.</p>
+  <div class="note {{ 'good' if integrity.all_intact else 'bad' }}">{{ integrity.verdict }}</div>
+  {% for it in integrity["items"] %}
+  <h3>{{ it.evidence_id }} · {{ it.file_name }}</h3>
+  <p class="faint">PRE: {{ it.pre_at }} · POST: {{ it.post_at }}</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th style="width:80px">Algoritmo</th><th>Hash PRE-análisis</th><th>Hash POST-análisis</th><th style="width:110px">Resultado</th></tr></thead>
+    <tbody>{% for r in it.rows %}<tr>
+      <td><b>{{ r.algorithm }}</b></td><td class="mono hash">{{ r.pre or "—" }}</td>
+      <td class="mono hash">{{ r.post or "—" }}</td><td>{{ check(r.match) }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="faint">{{ it.verdict }}</p>
+  {% endfor %}
+</section>
+
+{# ---------------------------------------------------------------- 4 #}
+<section class="sec" id="sec-4">
+  <h2><span class="num">4.</span> {{ meta.sections[3].title }}</h2>
+  <div class="two">
+    <div class="table-wrap"><table class="kv">
+      <tr><th>Herramienta</th><td>{{ environment.tool }} v{{ environment.version }}</td></tr>
+      <tr><th>Python</th><td>{{ environment.python }} · {{ environment.python_impl }}</td></tr>
+      <tr><th>Sistema</th><td>{{ environment.platform }}</td></tr>
+      <tr><th>Estación</th><td>{{ environment.host }}</td></tr>
+      <tr><th>Normas</th><td>{{ environment.standards | join(", ") }}</td></tr>
+    </table></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Librería</th><th>Versión</th><th>Uso</th></tr></thead>
+      <tbody>{% for l in environment.libraries %}<tr><td>{{ l.name }}</td><td class="mono">{{ l.version }}</td><td>{{ l.purpose }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </div>
+  <h3>Metodología (NIST SP 800-86)</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th style="width:110px">Fase NIST</th><th style="width:90px">Etapas</th><th>Procedimiento aplicado</th></tr></thead>
+    <tbody>{% for m in environment.methodology %}<tr><td><b>{{ m.phase }}</b></td><td>{{ m.stages }}</td><td>{{ m.description }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <h3>Lectura de las evidencias</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Archivo</th><th class="num">Leídos</th><th class="num">Procesados</th><th class="num">Errores</th><th class="num">Duración</th></tr></thead>
+    <tbody>{% for p in environment.parse_stats %}<tr><td>{{ p.file }}</td><td class="num">{{ p.records_seen }}</td><td class="num">{{ p.records_parsed }}</td><td class="num">{{ p.records_failed }}</td><td class="num">{{ p.duration }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <h3>Umbrales de detección</h3>
+  <div class="table-wrap"><table class="kv">
+    {% for k, v in environment.detection_config.items() %}<tr><th class="mono">{{ k }}</th><td>{{ v }}</td></tr>{% endfor %}
+  </table></div>
+</section>
+
+{# ---------------------------------------------------------------- 5 #}
+<section class="sec" id="sec-5">
+  <h2><span class="num">5.</span> {{ meta.sections[4].title }}</h2>
+  <div class="kpis">{% for k in executive.kpis %}
+    <div class="kpi"><span>{{ k.label }}</span><b>{{ k.value }}</b><small>{{ k.detail }}</small></div>{% endfor %}
+  </div>
+  <div class="verdict {{ executive.risk_level }}">
+    <div class="level">{{ executive.risk_label | upper }}</div>
+    <div>{{ executive.risk_verdict }}</div>
+  </div>
+  {% for p in executive.narrative %}<p>{{ p }}</p>{% endfor %}
+  {% set fmax = (executive.findings_by_severity | map(attribute="count") | max) or 1 %}
+  <div class="two">
+    <div>
+      <h3>Hallazgos por severidad</h3>
+      <div class="bars">{% for s in executive.findings_by_severity %}
+        <div>{{ sev(s.severity, s.label) }}</div>
+        <div class="bar"><i style="width:{{ (100 * s.count / fmax) | round(1) }}%; background: var(--{{ s.severity | lower }})"></i></div>
+        <div class="num">{{ s.count }}</div>{% endfor %}
+      </div>
+    </div>
+    <div>
+      <h3>Eventos por categoría</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Categoría</th><th class="num">Eventos</th></tr></thead>
+        <tbody>{% for c in executive.by_category %}<tr><td>{{ c.category }}</td><td class="num">{{ c.count }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </div>
+  </div>
+</section>
+
+{# ---------------------------------------------------------------- 6 #}
+<section class="sec" id="sec-6">
+  {% set a = authentication %}
+  <h2><span class="num">6.</span> {{ meta.sections[5].title }}</h2>
+  <div class="kpis">
+    <div class="kpi"><span>Logon exitosos (4624)</span><b>{{ a.successful }}</b></div>
+    <div class="kpi"><span>Logon fallidos (4625)</span><b>{{ a.failed }}</b><small>{{ a.failure_ratio }} % de fallo</small></div>
+    <div class="kpi"><span>Sesiones</span><b>{{ a.sessions_total }}</b><small>{{ a.sessions_remote }} remotas</small></div>
+    <div class="kpi"><span>Sesiones privilegiadas</span><b>{{ a.sessions_privileged }}</b><small>4672 asociado</small></div>
+  </div>
+  <div class="two">
+    <div>
+      <h3>Tipos de inicio de sesión</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th class="num">Tipo</th><th>Descripción</th><th class="num">Eventos</th><th class="num">%</th></tr></thead>
+        <tbody>{% for t in a.logon_types %}<tr><td class="num">{{ t.type }}</td><td>{{ t.description }}</td><td class="num">{{ t.count }}</td><td class="num">{{ t.pct }}</td></tr>
+        {% else %}<tr><td colspan="4" class="muted">Sin eventos 4624/4625.</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </div>
+    <div>
+      <h3>Fallos de autenticación</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Motivo / cuenta / IP</th><th class="num">Intentos</th></tr></thead>
+        <tbody>
+        {% for r in a.failure_reasons %}<tr><td>{{ r.reason }}</td><td class="num">{{ r.count }}</td></tr>{% endfor %}
+        {% for r in a.failed_by_user %}<tr><td>Cuenta: {{ r.user }}</td><td class="num">{{ r.count }}</td></tr>{% endfor %}
+        {% for r in a.failed_by_ip %}<tr><td>IP: {{ r.ip }}</td><td class="num">{{ r.count }}</td></tr>{% endfor %}
+        {% if not (a.failure_reasons or a.failed_by_user or a.failed_by_ip) %}<tr><td colspan="2" class="muted">No se registraron inicios de sesión fallidos.</td></tr>{% endif %}
+        </tbody>
+      </table></div>
+    </div>
+  </div>
+  <h3>Cuentas con actividad de sesión</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Cuenta</th><th class="num">Sesiones</th><th class="num">Privilegiadas</th><th class="num">Remotas</th><th class="num">Fallos</th><th>Orígenes</th></tr></thead>
+    <tbody>{% for r in a.accounts %}<tr><td>{{ r.user }}</td><td class="num">{{ r.sessions }}</td><td class="num">{{ r.privileged }}</td><td class="num">{{ r.remote }}</td><td class="num">{{ r.failed }}</td><td>{{ r.sources }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">Sin sesiones de usuario reconstruidas.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <h3>Cuentas anómalas o elevadas</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Cuenta</th><th>Severidad</th><th>Regla</th><th>Hallazgo</th><th>MITRE ATT&amp;CK</th></tr></thead>
+    <tbody>{% for r in a.flagged_accounts %}<tr><td>{{ r.account }}</td><td>{{ sev(r.severity, r.severity_label) }}</td><td class="mono">{{ r.rule_id }}</td><td>{{ r.title }}</td><td>{{ r.mitre }}</td></tr>
+    {% else %}<tr><td colspan="5" class="muted">No se identificaron cuentas anómalas.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+
+{# ---------------------------------------------------------------- 7 #}
+<section class="sec" id="sec-7">
+  <h2><span class="num">7.</span> {{ meta.sections[6].title }}</h2>
+  <p class="muted">{{ findings["items"] | length }} hallazgo(s) · {{ findings.techniques | length }} técnica(s) MITRE ATT&amp;CK distintas: {{ findings.techniques | join(", ") or "—" }}</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Regla</th><th>Hallazgo</th><th>Técnica</th><th>Severidad</th><th class="num">Registros</th><th>Primer / último (UTC)</th></tr></thead>
+    <tbody>{% for f in findings["items"] %}<tr>
+      <td class="mono nowrap"><a href="#f-{{ loop.index }}">{{ f.rule_id }}</a></td><td>{{ f.title }}</td>
+      <td>{% for t in f.mitre %}<span class="badge mitre">{{ t.id }}</span> {% else %}—{% endfor %}</td>
+      <td>{{ sev(f.severity, f.severity_label) }}</td><td class="num">{{ f.event_count }}</td>
+      <td class="nowrap">{{ f.first_seen }}<br>{{ f.last_seen }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">Sin hallazgos.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <h3>Detalle de hallazgos</h3>
+  {% for f in findings["items"] %}
+  <article class="finding {{ f.severity }}" id="f-{{ loop.index }}">
+    <div class="head">{{ sev(f.severity, f.severity_label | upper) }}<span class="badge" style="background:var(--soft)">{{ f.rule_id }}</span>
+      <span class="badge" style="background:var(--soft)">{{ f.category }}</span>
+      {% for t in f.mitre %}<a class="badge mitre" href="{{ t.url }}">{{ t.id }} {{ t.name }}</a>{% endfor %}</div>
+    <h4>{{ f.title }}</h4>
+    <dl>
+      <dt>Impacto</dt><dd>{{ f.impact }}</dd>
+      <dt>Periodo (UTC)</dt><dd>{{ f.first_seen }} → {{ f.last_seen }}</dd>
+      <dt>Registros de respaldo</dt><dd>{{ f.event_count }} · EventRecordID {{ f.record_ids | join(", ") }}{% if f.record_ids_more %} (+{{ f.record_ids_more }} más){% endif %}</dd>
+      <dt>Archivo(s)</dt><dd>{{ f.sources }}</dd>
+      <dt>Cuentas</dt><dd>{{ f.users }}</dd>
+      <dt>IPs de origen</dt><dd>{{ f.ips }}</dd>
+      {% if f.recommendation %}<dt>Recomendación</dt><dd>{{ f.recommendation }}</dd>{% endif %}
+    </dl>
+  </article>
+  {% endfor %}
+</section>
+
+{# ---------------------------------------------------------------- 8 #}
+<section class="sec" id="sec-8">
+  <h2><span class="num">8.</span> {{ meta.sections[7].title }}</h2>
+  <p class="muted">Eventos del catálogo con severidad contextual igual o superior a «{{ timeline.min_severity }}», en orden
+    cronológico (UTC). Se muestran {{ timeline.shown }} de {{ timeline.total }}{% if timeline.truncated %}; la relación completa se entrega en el anexo CSV{% endif %}.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Fecha y hora (UTC)</th><th class="num">ID</th><th>Severidad</th><th>Equipo</th><th>Cuenta</th><th>Interpretación</th><th class="num">Record</th></tr></thead>
+    <tbody>{% for e in timeline.events %}<tr>
+      <td class="nowrap mono">{{ e.timestamp[:19] }}</td><td class="num">{{ e.event_id }}</td><td>{{ sev(e.severity, e.severity_label) }}</td>
+      <td>{{ e.computer }}</td><td>{{ e.user or "—" }}</td><td>{{ e.summary }}</td><td class="num">{{ e.record_id }}</td></tr>
+    {% else %}<tr><td colspan="7" class="muted">No hay eventos con esa severidad.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+
+{# ---------------------------------------------------------------- 9 #}
+<section class="sec" id="sec-9">
+  {% set af = antiforensics %}
+  <h2><span class="num">9.</span> {{ meta.sections[8].title }}</h2>
+  <div class="note {{ 'bad' if af.log_clears or af.record_gaps else 'good' }}">{{ af.verdict }}</div>
+  <h3>Borrado de registros y cambios de auditoría (1102, 104, 4719)</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Fecha (UTC)</th><th class="num">ID</th><th>Significado</th><th>Cuenta</th><th>Archivo</th><th class="num">Record</th></tr></thead>
+    <tbody>{% for e in af.tampering_events %}<tr><td class="nowrap">{{ e.timestamp }}</td><td class="num">{{ e.event_id }}</td><td>{{ e.meaning }}</td><td>{{ e.user or "—" }}</td><td>{{ e.source_file }}</td><td class="num">{{ e.record_id }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">No se encontraron eventos de borrado ni de modificación de la auditoría.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="faint">Detenciones del servicio de registro (1100): {{ af.service_stops }} — normalmente asociadas a apagados del equipo.</p>
+  <h3>Continuidad de EventRecordID</h3>
+  {% for g in af.record_gaps %}<div class="note bad"><b>{{ g.title }}</b>: {{ g.detail }}</div>
+  {% else %}<p>La numeración de EventRecordID es continua en todas las evidencias.</p>{% endfor %}
+  <h3>Brechas temporales sin actividad</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Desde</th><th>Hasta</th><th class="num">Duración</th></tr></thead>
+    <tbody>{% for g in af.silence_gaps %}<tr><td>{{ g.start }}</td><td>{{ g.end }}</td><td class="num">{{ g.duration }}</td></tr>
+    {% else %}<tr><td colspan="3" class="muted">Sin brechas superiores al umbral configurado.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <h3>Estado de los archivos y de la lectura</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Archivo</th><th>Cabecera</th><th>Cierre</th><th class="num">Leídos</th><th class="num">Errores</th><th class="num">Chunks dañados</th></tr></thead>
+    <tbody>{% for h in af.headers %}{% set p = af.parse[loop.index0] if af.parse | length > loop.index0 else none %}<tr>
+      <td>{{ h.file_name }}</td>
+      <td>{% if h.checksum_valid %}<span class="badge ok">CRC válido</span>{% else %}<span class="badge fail">CRC inválido</span>{% endif %}</td>
+      <td>{% if h.dirty %}<span class="badge pending">DIRTY</span>{% else %}<span class="badge ok">Limpio</span>{% endif %}{% if h.full %} <span class="badge pending">LLENO</span>{% endif %}</td>
+      <td class="num">{{ p.seen if p else "—" }}</td><td class="num">{{ p.failed if p else "—" }}</td><td class="num">{{ p.bad_chunks if p else "—" }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% if af.antiforensic_findings %}
+  <h3>Hallazgos antiforenses</h3>
+  <ul>{% for f in af.antiforensic_findings %}<li>{{ sev(f.severity, f.severity_label) }} <b>{{ f.rule_id }}</b> {{ f.title }}</li>{% endfor %}</ul>
+  {% endif %}
+</section>
+
+{# ---------------------------------------------------------------- 10 #}
+<section class="sec" id="sec-10">
+  {% set c = conclusions %}
+  <h2><span class="num">10.</span> {{ meta.sections[9].title }}</h2>
+  <h3>Conclusiones</h3>
+  <ol>{% for t in c.conclusions %}<li>{{ t }}</li>{% endfor %}</ol>
+  <h3>Recomendaciones</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th style="width:100px">Prioridad</th><th>Acción</th><th style="width:120px">Hallazgos</th></tr></thead>
+    <tbody>{% for r in c.recommendations %}<tr><td><b>{{ r.priority }}</b></td><td>{{ r.action }}</td><td class="mono">{{ r.rules or "—" }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="muted">Las conclusiones se basan exclusivamente en los registros analizados y en las reglas de detección
+    documentadas en la Sección 4; no excluyen actividad que no haya dejado rastro en estas evidencias.</p>
+  <div class="signature">
+    <div><div class="line"><b>{{ c.signature.investigator }}</b><br>Perito informático forense<br>{{ c.signature.organization }}</div></div>
+    <div><div class="line">Fecha: {{ c.signature.date }}<br>Caso {{ meta.case_number }}</div></div>
+  </div>
+</section>
+
+<footer class="doc">
+  <span>{{ meta.case_number }} · {{ meta.tool }} v{{ meta.tool_version }}</span>
+  <span>Generado {{ meta.generated_at }} · {{ meta.standards | join(" · ") }}</span>
+</footer>
+</main>
+</body>
+</html>

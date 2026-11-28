@@ -1,0 +1,115 @@
+"""Exportadores del informe pericial: HTML, JSON y CSV (el PDF vive en ``pdf.py``)."""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterable, Sequence
+
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+
+TEMPLATES_DIR = Path(__file__).with_name("templates")
+FORMATS = ("html", "pdf", "json", "csv")
+
+
+@dataclass
+class ExportedFile:
+    format: str
+    path: Path
+    sha256: str
+    size: int
+
+    def to_dict(self) -> dict:
+        return {"format": self.format, "path": str(self.path), "sha256": self.sha256,
+                "size": self.size}
+
+
+def file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def _done(fmt: str, path: Path) -> ExportedFile:
+    return ExportedFile(fmt, path, file_sha256(path), path.stat().st_size)
+
+
+def _environment() -> Environment:
+    return Environment(loader=FileSystemLoader(str(TEMPLATES_DIR)),
+                       autoescape=select_autoescape(["html", "j2"]),
+                       trim_blocks=True, lstrip_blocks=True)
+
+
+def render_html(report: dict) -> str:
+    return _environment().get_template("informe.html.j2").render(**report)
+
+
+def export_html(report: dict, path: str | Path) -> ExportedFile:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(render_html(report), encoding="utf-8")
+    return _done("html", path)
+
+
+def export_json(report: dict, path: str | Path) -> ExportedFile:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str),
+                    encoding="utf-8")
+    return _done("json", path)
+
+
+def _write_csv(path: Path, columns: Sequence[str], rows: Iterable[dict]) -> None:
+    # utf-8-sig y ';' para que Excel en español abra los acentos y columnas correctamente.
+    with path.open("w", newline="", encoding="utf-8-sig") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(columns), delimiter=";", extrasaction="ignore")
+        w.writeheader()
+        for row in rows:
+            w.writerow({k: (", ".join(map(str, v)) if isinstance(v, (list, tuple)) else v)
+                        for k, v in row.items()})
+
+
+def csv_tables(report: dict) -> dict[str, tuple[Sequence[str], list[dict]]]:
+    """Tablas tabulares del informe (nombre -> (columnas, filas))."""
+    findings = [{**f, "mitre": f["mitre_text"]} for f in report["findings"]["items"]]
+    integrity = [{"evidence_id": it["evidence_id"], "file_name": it["file_name"],
+                  "algorithm": r["algorithm"], "pre": r["pre"], "post": r["post"],
+                  "match": {True: "SI", False: "NO", None: "PENDIENTE"}[r["match"]],
+                  "pre_at": it["pre_at"], "post_at": it["post_at"]}
+                 for it in report["integrity"]["items"] for r in it["rows"]]
+    return {
+        "hallazgos": (("rule_id", "title", "severity_label", "category", "mitre", "first_seen",
+                       "last_seen", "event_count", "record_ids", "sources", "users", "ips",
+                       "impact", "recommendation"), findings),
+        "timeline": (("timestamp_iso", "record_id", "event_id", "severity_label", "category",
+                      "computer", "user", "source_ip", "logon_type", "description", "summary",
+                      "source_file"), report["timeline"]["events"]),
+        "evidencias": (("evidence_id", "file_name", "source_path", "size_bytes", "evtx_version",
+                        "registered_at", "registered_by", "acquisition_host", "source_computer",
+                        "source_os", "channels", "total_records", "first_event", "last_event",
+                        "dirty", "header_checksum_valid"), report["evidence"]),
+        "integridad": (("evidence_id", "file_name", "algorithm", "pre", "post", "match",
+                        "pre_at", "post_at"), integrity),
+        "custodia": (("sequence", "timestamp", "actor", "action", "evidence_id", "details",
+                      "entry_hash"), report["case"]["custody"]),
+        "cuentas": (("user", "sessions", "privileged", "remote", "failed", "sources"),
+                    report["authentication"]["accounts"]),
+    }
+
+
+def export_csv(report: dict, path: str | Path) -> list[ExportedFile]:
+    """Escribe una tabla por archivo: ``<base>_hallazgos.csv``, ``<base>_timeline.csv``..."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    base = path.with_suffix("")
+    out = []
+    for name, (columns, rows) in csv_tables(report).items():
+        target = base.parent / f"{base.name}_{name}.csv"
+        _write_csv(target, columns, rows)
+        out.append(_done("csv", target))
+    return out
