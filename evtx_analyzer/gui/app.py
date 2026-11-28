@@ -136,6 +136,15 @@ class EvtxApp(_Base):
             btn.pack(fill="x", pady=2)
             self.nav_buttons[key] = btn
 
+        ctk.CTkLabel(nav, text="ETAPA 6", font=T.font(10, "bold"),
+                     text_color=T.TEXT_FAINT).pack(anchor="w", padx=10, pady=(16, 6))
+        self.report_btn = ctk.CTkButton(
+            nav, text="⎙   Generar informe pericial", anchor="w", height=40, corner_radius=8,
+            fg_color=T.ACCENT, hover_color=T.ACCENT_HOVER, text_color=T.ON_ACCENT,
+            text_color_disabled=T.TEXT_FAINT, font=T.font(13, "bold"),
+            command=self.open_report_dialog)
+        self.report_btn.pack(fill="x", pady=2)
+
         # Tarjeta de estado del caso
         self.case_card = ctk.CTkFrame(bar, fg_color=T.SURFACE, corner_radius=10,
                                       border_width=1, border_color=T.BORDER)
@@ -221,7 +230,21 @@ class EvtxApp(_Base):
         for view in self.views.values():
             view.on_model_change(what)
 
+    def open_report_dialog(self) -> None:
+        """Etapa 6: modal de generación del informe pericial."""
+        if self.controller.case is None or not self.controller.has_result:
+            self.alert("Informe no disponible",
+                       "Abra un caso y ejecute el análisis de las evidencias antes de generar "
+                       "el informe pericial.", "warning")
+            return
+        from .report_dialog import ReportDialog
+        self.report_dialog = ReportDialog(self)
+
     def _refresh_sidebar(self) -> None:
+        ready = self.controller.case is not None and self.controller.has_result
+        self.report_btn.configure(
+            state="normal" if ready else "disabled",
+            fg_color=T.ACCENT if ready else T.SURFACE_ALT)
         st = self.controller.case_status()
         self.case_title.configure(text=st["title"])
         self.case_sub.configure(text=st["subtitle"])

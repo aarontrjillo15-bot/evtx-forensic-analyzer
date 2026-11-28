@@ -259,6 +259,57 @@ class AppController:
         self.integrity[evidence_id] = res
         return res
 
+    # --- Etapa 6: informe pericial --------------------------------------------------------
+    def report_defaults(self) -> dict[str, str]:
+        case = self._require_case()
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M")
+        return {"out_dir": str(self.manager.reports_dir(case).resolve()),
+                "basename": f"Informe_{case.case_number}_{stamp}"}
+
+    def build_report(self) -> dict:
+        from ..reporting import build_report
+        case = self._require_case()
+        if self.result is None:
+            raise CaseValidationError("Ejecute el análisis antes de generar el informe pericial.")
+        return build_report(case, self.result)
+
+    def generate_report(self, formats: list[str], out_dir: str, basename: str,
+                        reporter: Optional[Reporter] = None) -> list:
+        """Genera el informe en los formatos pedidos y lo registra en la cadena de custodia."""
+        from ..reporting import generate_reports
+        formats = [f for f in formats if f]
+        if not formats:
+            raise CaseValidationError("Seleccione al menos un formato de salida.")
+        basename = basename.strip()
+        if not basename or any(ch in basename for ch in '\\/:*?"<>|'):
+            raise CaseValidationError("El nombre del archivo está vacío o contiene caracteres "
+                                      "no permitidos.")
+        if reporter:
+            reporter.progress(0.05, "Construyendo las 10 secciones del informe pericial")
+        report = self.build_report()
+        files = []
+        for i, fmt in enumerate(formats):
+            if reporter:
+                reporter.progress(0.1 + 0.85 * i / len(formats),
+                                  f"Generando informe {fmt.upper()}...")
+            files.extend(generate_reports(report, out_dir, basename, [fmt]))
+        case = self._require_case()
+        for f in files:
+            case.log_action("INFORME_GENERADO", f"{f.path.name} ({f.format.upper()}, "
+                            f"{f.size} bytes) SHA-256={f.sha256}")
+        self.manager.save(case)
+        self.notify("case")
+        if reporter:
+            reporter.progress(1.0, "Informe generado")
+        return files
+
+    def preview_report(self) -> Path:
+        """HTML temporal para previsualizar (no se registra en la custodia)."""
+        import tempfile
+        from ..reporting import export_html
+        target = Path(tempfile.gettempdir()) / f"preview_{self._require_case().case_number}.html"
+        return export_html(self.build_report(), target).path
+
     # --- consultas para las vistas ----------------------------------------------------------
     @property
     def has_result(self) -> bool:
