@@ -15,7 +15,7 @@ from evtx_analyzer.gui.controller import AppController
 from evtx_analyzer.reporting import (SECTIONS, ReportOptions, build_report, export_csv,
                                      export_html, export_json, export_pdf, generate_reports,
                                      render_html)
-from evtx_analyzer.reporting.model import fmt_local, fmt_long_date, parse_mitre
+from evtx_analyzer.reporting.model import fmt_local, fmt_long_date, parse_mitre, utc_label
 from scenarios import Scenario
 
 FIX = Path(__file__).parent / "fixtures"
@@ -45,9 +45,17 @@ def analyzed(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def report(analyzed):
-    opts = ReportOptions(expediente="EXP-2026-0451", requester="Ministerio Público",
-                         expert_id="2-745-1234")
+    """Encargo con autoridad, expediente y localidad indicados."""
+    opts = ReportOptions(authority="Juzgado Segundo Penal", salutation="E. S. D.",
+                         expediente="EXP-2026-0451", requester="Fiscalía Regional",
+                         locality="Ciudad Ejemplo", expert_id="8-123-456")
     return build_report(analyzed.case, analyzed.result, opts, generated_at=WHEN)
+
+
+@pytest.fixture(scope="module")
+def neutral(analyzed):
+    """Sin datos judiciales: encabezado pericial técnico universal."""
+    return build_report(analyzed.case, analyzed.result, ReportOptions(), generated_at=WHEN)
 
 
 def test_report_follows_une_197010_structure(report):
@@ -56,30 +64,83 @@ def test_report_follows_une_197010_structure(report):
     assert [s["title"] for s in sections] == EXPECTED_TITLES
     for key, _, _ in SECTIONS:
         assert key in report, key
-    assert report["meta"]["report_code"] == "IPF-CASO-2026-0100"
+    assert report["meta"]["report_code"] == "ITP-CASO-2026-0100"
 
 
-def test_judicial_header_and_closing_formula(report):
+def test_judicial_header_uses_given_authority_and_locality(report):
     j = report["judicial"]
-    assert j["expediente"] == "EXP-2026-0451" and j["requester"] == "Ministerio Público"
-    assert j["authority"].startswith("Autoridad Judicial / Ministerio Público")
+    assert j["expediente"] == "EXP-2026-0451" and j["requester"] == "Fiscalía Regional"
+    assert j["authority"] == "Juzgado Segundo Penal" and j["salutation"] == "E. S. D."
     assert j["intro"].startswith("Yo, Perito de Prueba")
+    assert "comparezco ante Juzgado Segundo Penal" in j["intro"]
     assert "juramento" in j["oath"] and "imparcialidad" in j["oath"]
     assert j["closing_formula"] == (
         "Esta es mi fiel y técnica Información Pericial, que someto al más ilustrado dictamen "
-        "de la Autoridad Competente en Penonomé, a los 28 días del mes de noviembre de 2026, "
-        "y para que conste, firmo: Perito de Prueba, Perito en Informática Forense.")
+        "de la Autoridad Competente en Ciudad Ejemplo, a los 28 días del mes de noviembre de "
+        "2026, y para que conste, firmo: Perito de Prueba, Perito en Informática Forense.")
     sig = report["conclusions"]["signature"]
-    assert sig["id"] == "2-745-1234" and sig["city"] == "Penonomé"
+    assert sig["id"] == "8-123-456" and sig["locality"] == "Ciudad Ejemplo"
+
+
+def test_neutral_header_without_judicial_data(neutral):
+    j = neutral["judicial"]
+    assert j["authority"] == j["salutation"] == j["expediente"] == j["locality"] == ""
+    assert "emito el presente Informe Técnico Pericial" in j["intro"]
+    assert "Autoridad Competente en" not in j["closing_formula"]
+    assert j["closing_formula"].startswith("Este es mi fiel y técnico Informe Pericial, emitido "
+                                           "a los 28 días del mes de noviembre de 2026")
+    assert neutral["conclusions"]["signature"]["locality"] == ""
+
+
+def test_templates_have_no_jurisdiction_hardcoded(neutral, tmp_path):
+    html = render_html(neutral)
+    pdf_text = export_pdf(neutral, tmp_path / "n.pdf").path.read_bytes()
+    for word in ("Panamá", "Penonomé", "Ministerio Público", "Fiscalía", "E. S. D."):
+        assert word not in html, word
+    assert b"Penonom" not in pdf_text
+    assert "Expediente" not in html.split("<main")[0]  # sin expediente: no aparece en el @page
+    root = Path(__file__).parents[1] / "evtx_analyzer" / "reporting"
+    for src in (root / "templates" / "informe.html.j2", root / "pdf.py", root / "model.py"):
+        text = src.read_text(encoding="utf-8")
+        assert "Panam" not in text and "Penonom" not in text, src.name
+
+
+def test_case_judicial_fields_feed_the_report(tmp_path):
+    ctl = AppController(tmp_path / "cases")
+    ctl.create_case({"case_number": "CASO-2026-0101", "case_name": "Datos del encargo",
+                     "investigator": "Perito", "authority": "Tribunal X",
+                     "case_reference": "CAUSA-9", "locality": "Villa Y"})
+    ctl.add_evidence(str(FIX / "sample_system.evtx"))
+    ctl.analyze()
+    reloaded = ctl.manager.load("CASO-2026-0101")
+    assert (reloaded.authority, reloaded.case_reference, reloaded.locality) == \
+        ("Tribunal X", "CAUSA-9", "Villa Y")
+    opts = ctl.report_options()
+    assert (opts.authority, opts.expediente, opts.locality) == ("Tribunal X", "CAUSA-9", "Villa Y")
+    j = ctl.build_report()["judicial"]
+    assert "Villa Y" in j["closing_formula"] and j["expediente"] == "CAUSA-9"
+    ctl.save_report_options(ReportOptions(locality=""))   # vaciar en el modal sincroniza el caso
+    assert ctl.case.locality == "" and ctl.case.authority == ""
+    assert "Autoridad Competente en" not in ctl.build_report()["judicial"]["closing_formula"]
 
 
 def test_report_options_round_trip_and_unknown_keys():
-    opts = ReportOptions.from_dict({"expediente": "X-1", "city": "Panamá", "bogus": 1,
-                                    "propositions": ["integrity", "nope"]})
-    assert opts.expediente == "X-1" and opts.city == "Panamá"
+    opts = ReportOptions.from_dict({"expediente": " X-1 ", "city": "Lugar", "bogus": 1,
+                                    "utc_offset": "2", "propositions": ["integrity", "nope"]})
+    assert opts.expediente == "X-1" and opts.locality == "Lugar" and opts.utc_offset == 2
     assert opts.propositions == ["integrity"]
     assert ReportOptions.from_dict(opts.to_dict()) == opts
-    assert ReportOptions.from_dict(None).propositions  # por defecto: todas
+    assert ReportOptions.from_dict({"utc_offset": "abc"}).utc_offset is None
+    defaults = ReportOptions.from_dict(None)
+    assert defaults.propositions and defaults.authority == defaults.locality == ""
+
+
+def test_local_time_is_configurable(analyzed):
+    rep = build_report(analyzed.case, analyzed.result, ReportOptions(utc_offset=1),
+                       generated_at=WHEN)
+    assert rep["timeline"]["utc_label"] == "UTC+1"
+    assert rep["timeline"]["events"][0]["local"].endswith("(UTC+1)")
+    assert utc_label(0) == "UTC" and utc_label(-5) == "UTC-5"
 
 
 def test_dates_long_format_and_local_time():
@@ -125,10 +186,30 @@ def test_analysis_findings_artifacts_and_active_user(analyzed, report):
     assert an["authentication"]["successful"] == 583
 
 
+def test_executive_chronology_puts_facts_in_order(report):
+    chrono = report["executive"]["chronology"]
+    assert chrono and [c["utc"] for c in chrono] == sorted(c["utc"] for c in chrono)
+    for c in chrono:
+        assert c["ref"].startswith("H-") and c["meaning"] and c["record_ids"]
+        assert c["local"].endswith("(UTC-5)") and c["actor"]
+    assert any(c["fact"].endswith("PsExec") and "T1569.002" in c["mitre"] for c in chrono)
+
+
+def test_findings_matrix_explains_meaning_actor_and_backing(report):
+    for f in report["analysis"]["findings"]:
+        assert f["ref"].startswith("H-") and f["impact"] and f["actor"] and f["event_ids"]
+        assert "EventRecordID" in f["reproduce"] and f["rule_id"] in f["reproduce"]
+    fsir = next(f for f in report["analysis"]["findings"] if f["rule_id"] == "AC-001"
+                and f["title"].endswith("fsir"))
+    assert "SYSTEM" in fsir["actor"] and "4720" in fsir["event_ids"]
+
+
 def test_timeline_has_utc_and_local_time(report):
     tl = report["timeline"]
-    assert tl["utc_offset"] == -5 and tl["events"]
-    assert all(Severity[e["severity"]] >= Severity.HIGH for e in tl["events"])
+    assert tl["utc_offset"] == -5 and tl["utc_label"] == "UTC-5" and tl["events"]
+    backed = {r for f in report["analysis"]["findings"] for r in f["record_ids"]}
+    assert all(Severity[e["severity"]] >= Severity.HIGH or e["findings"] for e in tl["events"])
+    assert any(e["findings"] and e["record_id"] in backed for e in tl["events"])
     assert [e["timestamp_iso"] for e in tl["events"]] == sorted(e["timestamp_iso"]
                                                                 for e in tl["events"])
     first = tl["events"][0]
@@ -162,9 +243,10 @@ def test_html_export(report, tmp_path):
     html = out.path.read_text(encoding="utf-8")
     for n in range(1, 12):
         assert f'id="sec-{n}"' in html
-    assert "EXP-2026-0451" in html and "IPF-CASO-2026-0100" in html
-    assert "E. S. D." in html and "vengo ante usted con el respeto acostumbrado" in html
+    assert "EXP-2026-0451" in html and "ITP-CASO-2026-0100" in html
+    assert "E. S. D." in html and "comparezco ante Juzgado Segundo Penal" in html
     assert "Esta es mi fiel y técnica Información Pericial" in html
+    assert "Cronología esencial de los hechos" in html and "Reproducción" in html
     assert 'counter(page) " de " counter(pages)' in html and "@media print" in html
     assert "{{" not in html and "Fase" not in html.replace("Fase NIST", "")
     assert len(out.sha256) == 64 and out.size == out.path.stat().st_size
@@ -175,6 +257,7 @@ def test_json_export_round_trip(report, tmp_path):
     data = json.loads(out.path.read_text(encoding="utf-8"))
     assert data["meta"]["case_number"] == "CASO-2026-0100"
     assert data["judicial"]["expediente"] == "EXP-2026-0451"
+    assert data["executive"]["chronology"]
     assert len(data["analysis"]["findings"]) == len(report["analysis"]["findings"])
 
 
@@ -209,7 +292,7 @@ def test_generate_reports_validates_formats(report, tmp_path):
 
 
 def test_controller_logs_reports_and_persists_options(analyzed, tmp_path):
-    opts = ReportOptions(expediente="EXP-9", requester="Fiscalía Metropolitana")
+    opts = ReportOptions(expediente="EXP-9", requester="Unidad de Delitos Informáticos")
     files = analyzed.generate_report(["html", "pdf"], str(tmp_path), "Informe_prueba",
                                      options=opts)
     entries = [e for e in analyzed.case.custody_log if e.action == "INFORME_GENERADO"]
@@ -217,7 +300,7 @@ def test_controller_logs_reports_and_persists_options(analyzed, tmp_path):
     assert all(f.sha256 in e.details for f, e in zip(files, entries))
     assert analyzed.case.verify_custody_chain()[0]
     assert analyzed.report_options().expediente == "EXP-9"
-    assert "Fiscalía Metropolitana" in (tmp_path / "Informe_prueba.html").read_text("utf-8")
+    assert "Unidad de Delitos Informáticos" in (tmp_path / "Informe_prueba.html").read_text("utf-8")
     preview = analyzed.preview_report()
     assert preview.exists() and preview.suffix == ".html"
     assert "EXP-9" in preview.read_text(encoding="utf-8")

@@ -24,7 +24,7 @@ from ..core.case_manager import Case
 from ..core.hash_verifier import compare_records
 from ..core.models import EventCategory, EvtxEvent, Finding, LogonType, Severity
 
-REPORT_TITLE = "Informe Pericial en Informática Forense"
+REPORT_TITLE = "Informe Técnico Pericial en Informática Forense"
 REPORT_SUBJECT = "Análisis de registros de eventos de Windows (.evtx)"
 TOOL_NAME = "EVTX Forensic Analyzer"
 STANDARDS = ("ISO/IEC 27037:2012", "NIST SP 800-86")
@@ -308,6 +308,28 @@ def _narrative(case: Case, result: AnalysisResult) -> list[str]:
     return paras
 
 
+def _chronology(result: AnalysisResult, offset: int) -> list[dict]:
+    """Cronología esencial: cada hallazgo en orden temporal, traducido a lenguaje natural."""
+    rows = []
+    for i, f in sorted(enumerate(result.findings, 1), key=lambda x: (x[1].first_seen, x[0])):
+        if f.severity < Severity.MEDIUM:
+            continue
+        evs = result.events_for(f)
+        actors = sorted({_actor(e, result) for e in evs} - {""})
+        mitre = parse_mitre(f.mitre_attack)
+        rows.append({
+            "ref": f"H-{i:02d}", "utc": fmt_dt(f.first_seen), "local": fmt_local(f.first_seen, offset),
+            "fact": f.title, "meaning": f.description, "severity": f.severity.name,
+            "severity_label": f.severity.label,
+            "mitre": ", ".join(t["id"] for t in mitre) or "—",
+            "actor": ", ".join(actors[:3]) or "No determinable",
+            "computer": ", ".join(sorted({e.computer for e in evs})) or "—",
+            "record_ids": ", ".join(map(str, f.record_ids[:6]))
+                          + (f" (+{f.event_count - 6})" if f.event_count > 6 else ""),
+        })
+    return rows
+
+
 def _s5_executive(case: Case, result: AnalysisResult) -> dict:
     s = result.summary
     crit = sum(1 for f in result.findings if f.severity == Severity.CRITICAL)
@@ -390,10 +412,23 @@ def _s6_authentication(result: AnalysisResult) -> dict:
     }
 
 
-def _finding_row(result: AnalysisResult, f: Finding) -> dict:
+def _finding_row(result: AnalysisResult, f: Finding, offset: int = 0, ref: str = "") -> dict:
     evs = result.events_for(f)
     sources = sorted({e.source_file for e in evs})
+    event_ids = sorted({e.event_id for e in evs})
+    actors = sorted({_actor(e, result) for e in evs} - {""})
+    ids = f.record_ids[:12]
+    more = max(f.event_count - 12, 0)
     return {
+        "ref": ref,
+        "event_ids": ", ".join(map(str, event_ids)) or "—",
+        "actor": ", ".join(actors[:4]) or "No determinable con los registros aportados",
+        "first_local": fmt_local(f.first_seen, offset),
+        "last_local": fmt_local(f.last_seen, offset),
+        "reproduce": (f"Abrir {', '.join(sources) or 'la evidencia'} y localizar los "
+                      f"EventRecordID {', '.join(map(str, ids))}{f' (+{more} más)' if more else ''}"
+                      f" (Event ID {', '.join(map(str, event_ids)) or '—'}); la regla "
+                      f"{f.rule_id} los agrupa con los umbrales del apartado 6.4."),
         "rule_id": f.rule_id,
         "title": f.title,
         "severity": f.severity.name,
@@ -551,17 +586,23 @@ PROPOSITIONS: dict[str, str] = {
 
 @dataclass
 class ReportOptions:
-    """Datos del encargo pericial que no forman parte del análisis técnico."""
+    """Datos del encargo pericial que no forman parte del análisis técnico.
 
-    authority: str = "Autoridad Judicial / Ministerio Público de la República de Panamá"
-    salutation: str = "E. S. D."
-    expediente: str = ""                 # por defecto, el número de caso
+    Todos los campos judiciales son opcionales y no tienen valores ligados a una
+    jurisdicción: si se dejan vacíos, el informe usa un encabezado pericial técnico
+    universal y una fórmula de cierre estándar.
+    """
+
+    authority: str = ""                  # autoridad destinataria (opcional)
+    salutation: str = ""                 # fórmula de tratamiento, p. ej. "E. S. D." (opcional)
+    expediente: str = ""                 # expediente o causa (opcional)
     requester: str = ""                  # entidad solicitante; por defecto, la organización
     matter: str = ""                     # asunto; por defecto, el nombre del caso
-    city: str = "Penonomé"
-    expert_id: str = ""                  # cédula del perito
+    locality: str = ""                   # localidad de emisión (opcional)
+    expert_id: str = ""                  # documento de identidad del perito (opcional)
     expert_title: str = "Perito en Informática Forense"
-    expert_license: str = ""             # idoneidad / registro profesional
+    expert_license: str = ""             # registro o acreditación profesional (opcional)
+    utc_offset: Optional[int] = None     # hora local del informe; None = la del análisis
     propositions: list[str] = field(default_factory=lambda: list(PROPOSITIONS))
 
     def to_dict(self) -> dict:
@@ -569,10 +610,21 @@ class ReportOptions:
 
     @classmethod
     def from_dict(cls, data: Optional[dict]) -> "ReportOptions":
-        data = data or {}
+        data = dict(data or {})
+        if "city" in data and "locality" not in data:   # opciones guardadas por versiones previas
+            data["locality"] = data.pop("city")
         known = {f.name for f in fields(cls)}
         opts = cls(**{k: v for k, v in data.items() if k in known})
         opts.propositions = [p for p in opts.propositions if p in PROPOSITIONS] or list(PROPOSITIONS)
+        for name in ("authority", "salutation", "expediente", "requester", "matter", "locality",
+                     "expert_id", "expert_license"):
+            setattr(opts, name, str(getattr(opts, name) or "").strip())
+        opts.expert_title = str(opts.expert_title or "").strip() or "Perito en Informática Forense"
+        try:
+            opts.utc_offset = (None if opts.utc_offset in (None, "")
+                               else max(-12, min(14, int(opts.utc_offset))))
+        except (TypeError, ValueError):
+            opts.utc_offset = None
         return opts
 
 
@@ -590,45 +642,71 @@ def fmt_short_date(dt: datetime) -> str:
     return f"{dt.day} de {_MONTHS[dt.month - 1]} de {dt.year}"
 
 
+def utc_label(offset_hours: int) -> str:
+    """'UTC-5', 'UTC+1', 'UTC'."""
+    return "UTC" if offset_hours == 0 else f"UTC{offset_hours:+d}"
+
+
 def fmt_local(dt: Optional[datetime], offset_hours: int) -> str:
     if dt is None:
         return "—"
     tz = timezone(timedelta(hours=offset_hours))
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
-    sign = "+" if offset_hours >= 0 else "-"
-    return dt.astimezone(tz).strftime("%Y-%m-%d %H:%M:%S") + f" (UTC{sign}{abs(offset_hours)})"
+    return dt.astimezone(tz).strftime("%Y-%m-%d %H:%M:%S") + f" ({utc_label(offset_hours)})"
 
 
 def _judicial(case: Case, opts: ReportOptions, generated_at: datetime, offset: int) -> dict:
+    """Encabezado y cierre del informe; agnóstico de jurisdicción.
+
+    Con autoridad destinataria el texto adopta la forma de comparecencia ante ella; sin
+    ella, la de un informe técnico pericial universal. La fórmula de cierre menciona la
+    localidad solo si se indicó.
+    """
     local = generated_at.astimezone(timezone(timedelta(hours=offset)))
     expert = case.investigator
     ident = ", ".join(x for x in (
-        f"con cédula de identidad personal n.º {opts.expert_id}" if opts.expert_id else "",
-        f"idoneidad profesional n.º {opts.expert_license}" if opts.expert_license else "",
+        f"con documento de identidad n.º {opts.expert_id}" if opts.expert_id else "",
+        f"registro profesional n.º {opts.expert_license}" if opts.expert_license else "",
     ) if x)
     org = f", adscrito a {case.organization}" if case.organization else ""
-    intro = (f"Yo, {expert}{', ' + ident if ident else ''}{org}, en mi condición de "
-             f"{opts.expert_title}, vengo ante usted con el respeto acostumbrado a presentar el "
-             "informe pericial correspondiente al encargo recibido dentro del proceso arriba "
-             "identificado.")
-    oath = ("Declaro bajo la gravedad del juramento que he actuado con imparcialidad y "
-            "objetividad, que no me une relación alguna con las partes que comprometa mi "
-            "independencia, y que he tenido y tendré en cuenta tanto lo que pueda favorecer como "
-            "lo que sea susceptible de perjudicar a cualquiera de ellas. Las conclusiones se "
-            "fundamentan exclusivamente en las evidencias digitales examinadas y en los métodos "
-            "técnicos aquí descritos.")
-    closing = (f"Esta es mi fiel y técnica Información Pericial, que someto al más ilustrado "
-               f"dictamen de la Autoridad Competente en {opts.city}, a los "
-               f"{fmt_long_date(local)}, y para que conste, firmo: {expert}, "
-               f"{opts.expert_title}.")
+    who = f"Yo, {expert}{', ' + ident if ident else ''}{org}, en mi condición de {opts.expert_title}"
+    ref = f" en el expediente {opts.expediente}" if opts.expediente else ""
+    if opts.authority:
+        intro = (f"{who}, comparezco ante {opts.authority} con el respeto acostumbrado para "
+                 f"presentar el informe pericial correspondiente al encargo recibido{ref}.")
+    else:
+        requester = opts.requester or case.organization
+        by = f", a solicitud de {requester}" if requester else ""
+        intro = (f"{who}, emito el presente Informe Técnico Pericial sobre los registros de "
+                 f"eventos de Windows aportados en el caso {case.case_number}"
+                 f"{ref}{by}.")
+    oath = ("Declaro bajo juramento que he actuado con imparcialidad y objetividad, que no me "
+            "une relación alguna con las partes que comprometa mi independencia, y que he "
+            "tenido en cuenta tanto lo que pueda favorecer como lo que sea susceptible de "
+            "perjudicar a cualquiera de ellas. Las conclusiones se fundamentan exclusivamente "
+            "en las evidencias digitales examinadas y en los métodos técnicos aquí descritos, "
+            "de modo que cualquier otro perito pueda reproducirlas.")
+    if opts.locality:
+        closing = (f"Esta es mi fiel y técnica Información Pericial, que someto al más ilustrado "
+                   f"dictamen de la Autoridad Competente en {opts.locality}, a los "
+                   f"{fmt_long_date(local)}, y para que conste, firmo: {expert}, "
+                   f"{opts.expert_title}.")
+    else:
+        closing = (f"Este es mi fiel y técnico Informe Pericial, emitido a los "
+                   f"{fmt_long_date(local)} con base exclusiva en las evidencias y los métodos "
+                   f"descritos, que someto a la consideración de quien corresponda; y para que "
+                   f"conste, firmo: {expert}, {opts.expert_title}.")
     return {
         "authority": opts.authority,
-        "salutation": opts.salutation,
-        "expediente": opts.expediente or case.case_number,
-        "requester": opts.requester or case.organization or "—",
+        "salutation": opts.salutation if opts.authority else "",
+        "expediente": opts.expediente,
+        "case_ref": opts.expediente or case.case_number,
+        "requester": opts.requester or case.organization or "",
         "matter": opts.matter or case.case_name,
-        "city": opts.city,
+        "locality": opts.locality,
+        "utc_offset": offset,
+        "utc_label": utc_label(offset),
         "date_short": fmt_short_date(local),
         "date_long": fmt_long_date(local),
         "expert": {"name": expert, "id": opts.expert_id, "title": opts.expert_title,
@@ -654,7 +732,7 @@ def _s2_object(case: Case, opts: ReportOptions) -> dict:
     }
 
 
-def _s3_scope(case: Case, result: AnalysisResult) -> dict:
+def _s3_scope(case: Case, result: AnalysisResult, offset: int) -> dict:
     s = result.summary
     channels = sorted({c for item in case.evidence for c in item.channels}) or sorted(s.channels)
     from ..core.event_catalog import EVENT_CATALOG
@@ -675,9 +753,9 @@ def _s3_scope(case: Case, result: AnalysisResult) -> dict:
             "No se analizaron memoria volátil, imágenes de disco ni registros de otras fuentes "
             "(Sysmon, PowerShell, cortafuegos, controlador de dominio).",
             "Las marcas de tiempo provienen del reloj del equipo de origen; se presentan en UTC "
-            "y en hora local de Panamá (UTC-5) sin corrección de deriva.",
+            f"y en hora local ({utc_label(offset)}) sin corrección de deriva.",
             "Las detecciones son heurísticas con umbrales documentados (Sección 6); su "
-            "valoración final corresponde a la Autoridad según las reglas de la sana crítica.",
+            "valoración final corresponde a quien deba apreciar la prueba.",
         ],
     }
 
@@ -790,10 +868,10 @@ def _actor(ev: EvtxEvent, result: AnalysisResult) -> str:
     return ""
 
 
-def _active_users(result: AnalysisResult) -> list[dict]:
+def _active_users(result: AnalysisResult, offset: int = 0) -> list[dict]:
     """Cuenta que ejecutó la acción y sesiones activas en el equipo en ese momento."""
     rows = []
-    for f in result.findings:
+    for i, f in enumerate(result.findings, 1):
         if f.severity < Severity.HIGH:
             continue
         evs = result.events_for(f)
@@ -803,8 +881,9 @@ def _active_users(result: AnalysisResult) -> list[dict]:
                          if s.computer in computers and s.start <= f.last_seen
                          and (s.end is None or s.end >= f.first_seen)})
         rows.append({
-            "rule_id": f.rule_id, "title": f.title, "severity": f.severity.name,
-            "severity_label": f.severity.label, "when": fmt_dt(f.first_seen),
+            "ref": f"H-{i:02d}", "rule_id": f.rule_id, "title": f.title,
+            "severity": f.severity.name, "severity_label": f.severity.label,
+            "when": fmt_dt(f.first_seen), "when_local": fmt_local(f.first_seen, offset),
             "computer": ", ".join(sorted(computers)) or "—",
             "actor": ", ".join(actors) or "No determinable con los registros aportados",
             "active_sessions": ", ".join(active[:6]) or "Sin sesión interactiva reconstruida",
@@ -812,29 +891,49 @@ def _active_users(result: AnalysisResult) -> list[dict]:
     return rows
 
 
-def _s7_analysis(case: Case, result: AnalysisResult, integrity: dict, anti: dict) -> dict:
-    findings = [_finding_row(result, f) for f in result.findings]
+def _s7_analysis(case: Case, result: AnalysisResult, integrity: dict, anti: dict,
+                 offset: int) -> dict:
+    findings = [_finding_row(result, f, offset, f"H-{i:02d}")
+                for i, f in enumerate(result.findings, 1)]
     return {
         "artifacts": _artifact_cards(case, result, integrity),
         "authentication": _s6_authentication(result),
-        "active_users": _active_users(result),
+        "active_users": _active_users(result, offset),
         "findings": findings,
         "techniques": sorted({t["id"] for f in findings for t in f["mitre"]}),
         "antiforensics": anti,
     }
 
 
-def _s8_timeline(result: AnalysisResult, min_severity: Severity, limit: int) -> dict:
-    offset = result.config.utc_offset_hours
-    selected = [e for e in result.timeline if e.is_relevant and e.severity >= min_severity]
+def _finding_refs(result: AnalysisResult) -> dict[tuple, list[str]]:
+    """(archivo, EventRecordID) -> referencias H-NN de los hallazgos que lo citan."""
+    refs: dict[tuple, list[str]] = defaultdict(list)
+    for i, f in enumerate(result.findings, 1):
+        for e in result.events_for(f):
+            key = (e.source_file, e.record_id)
+            if f"H-{i:02d}" not in refs[key]:
+                refs[key].append(f"H-{i:02d}")
+    return refs
+
+
+def _s8_timeline(result: AnalysisResult, min_severity: Severity, limit: int,
+                 offset: int) -> dict:
+    """Cronología estricta: cada registro con UTC, hora local, interpretación y respaldo."""
+    refs = _finding_refs(result)
+    in_finding = set(refs)
+    selected = [e for e in result.timeline
+                if (e.is_relevant and e.severity >= min_severity)
+                or (e.source_file, e.record_id) in in_finding]
     events = []
     for e in selected[:limit]:
         row = event_row(e, result.resolver)
         row["local"] = fmt_local(e.timestamp, offset)
+        row["findings"] = ", ".join(refs.get((e.source_file, e.record_id), []))
         events.append(row)
     return {
         "min_severity": min_severity.label,
         "utc_offset": offset,
+        "utc_label": utc_label(offset),
         "total": len(selected),
         "shown": min(len(selected), limit),
         "truncated": len(selected) > limit,
@@ -932,13 +1031,13 @@ def _s9_conclusions(case: Case, result: AnalysisResult, opts: ReportOptions, int
                    "siguientes conclusiones:",
         "items": items,
         "general": general,
-        "note": ("Las conclusiones se circunscriben al hecho tecnológico. La eventual "
-                 "responsabilidad o calificación jurídica de los hechos corresponde a la "
-                 "Autoridad Competente."),
+        "note": ("Las conclusiones se circunscriben al hecho tecnológico y son reproducibles a "
+                 "partir de los EventRecordID citados. La eventual responsabilidad o "
+                 "calificación jurídica de los hechos corresponde a la autoridad competente."),
         "closing_formula": judicial["closing_formula"],
         "signature": {"name": case.investigator, "title": judicial["expert"]["title"],
                       "id": judicial["expert"]["id"], "license": judicial["expert"]["license"],
-                      "city": judicial["city"], "date": judicial["date_short"]},
+                      "locality": judicial["locality"], "date": judicial["date_short"]},
     }
 
 
@@ -959,7 +1058,8 @@ GLOSSARY = (
                "instalando el servicio PSEXESVC."),
     ("BCWipe", "Herramienta de borrado seguro de archivos, considerada antiforense."),
     ("Dirty", "Bandera de la cabecera EVTX que indica que el registro no se cerró limpiamente."),
-    ("UTC", "Tiempo universal coordinado. Panamá usa UTC-5 todo el año."),
+    ("UTC", "Tiempo universal coordinado, referencia horaria única de la línea de tiempo; la "
+            "hora local se indica con su desfase (p. ej., UTC-5)."),
 )
 
 
@@ -989,18 +1089,21 @@ def build_report(case: Case, result: AnalysisResult, options: Optional[ReportOpt
                  timeline_limit: int = 500,
                  generated_at: Optional[datetime] = None) -> dict:
     """Construye el informe pericial (UNE 197010) con sus 11 secciones."""
-    opts = options or ReportOptions()
+    opts = options or ReportOptions(authority=case.authority, expediente=case.case_reference,
+                                    locality=case.locality)
     generated_at = generated_at or datetime.now(timezone.utc)
-    offset = result.config.utc_offset_hours
+    offset = result.config.utc_offset_hours if opts.utc_offset is None else opts.utc_offset
     judicial = _judicial(case, opts, generated_at, offset)
     sources = _s5_sources(case)
     integrity = sources["integrity"]
     anti = _s9_antiforensics(case, result)
-    analysis = _s7_analysis(case, result, integrity, anti)
+    analysis = _s7_analysis(case, result, integrity, anti, offset)
+    executive = _s5_executive(case, result)
+    executive["chronology"] = _chronology(result, offset)
     return {
         "meta": {
             "title": REPORT_TITLE,
-            "report_code": f"IPF-{case.case_number}",
+            "report_code": f"ITP-{case.case_number}",
             "tool": TOOL_NAME,
             "tool_version": __version__,
             "generated_at": fmt_dt(generated_at),
@@ -1013,14 +1116,14 @@ def build_report(case: Case, result: AnalysisResult, options: Optional[ReportOpt
             "sections": [{"key": k, "number": n, "title": t} for k, n, t in SECTIONS],
         },
         "judicial": judicial,
-        "executive": _s5_executive(case, result),
+        "executive": executive,
         "object": _s2_object(case, opts),
-        "scope": _s3_scope(case, result),
+        "scope": _s3_scope(case, result, offset),
         "background": _s4_background(case, result),
         "sources": sources,
         "methodology": _s6_methodology(result),
         "analysis": analysis,
-        "timeline": _s8_timeline(result, timeline_min_severity, timeline_limit),
+        "timeline": _s8_timeline(result, timeline_min_severity, timeline_limit, offset),
         "conclusions": _s9_conclusions(case, result, opts, integrity, anti,
                                        analysis["active_users"], judicial),
         "recommendations": _s10_recommendations(result),

@@ -83,12 +83,13 @@ def csv_tables(report: dict) -> dict[str, tuple[Sequence[str], list[dict]]]:
                   "pre_at": it["pre_at"], "post_at": it["post_at"]}
                  for it in report["sources"]["integrity"]["items"] for r in it["rows"]]
     return {
-        "hallazgos": (("rule_id", "title", "severity_label", "category", "mitre", "first_seen",
-                       "last_seen", "event_count", "record_ids", "sources", "users", "ips",
-                       "impact", "recommendation"), findings),
+        "hallazgos": (("ref", "rule_id", "title", "severity_label", "category", "mitre",
+                       "first_seen", "last_seen", "first_local", "event_count", "event_ids",
+                       "record_ids", "sources", "actor", "users", "ips", "impact", "reproduce",
+                       "recommendation"), findings),
         "timeline": (("timestamp_iso", "record_id", "event_id", "severity_label", "category",
                       "computer", "user", "source_ip", "logon_type", "description", "summary",
-                      "source_file", "local"), report["timeline"]["events"]),
+                      "source_file", "local", "findings"), report["timeline"]["events"]),
         "evidencias": (("evidence_id", "file_name", "source_path", "size_bytes", "evtx_version",
                         "registered_at", "registered_by", "acquisition_host", "source_computer",
                         "source_os", "channels", "total_records", "first_event", "last_event",
@@ -99,7 +100,8 @@ def csv_tables(report: dict) -> dict[str, tuple[Sequence[str], list[dict]]]:
                       "entry_hash"), report["sources"]["custody"]["custody"]),
         "cuentas": (("user", "sessions", "privileged", "remote", "failed", "sources"),
                     report["analysis"]["authentication"]["accounts"]),
-        "usuario_activo": (("rule_id", "title", "severity_label", "when", "computer", "actor",
+        "usuario_activo": (("ref", "rule_id", "title", "severity_label", "when", "when_local",
+                            "computer", "actor",
                             "active_sessions"), report["analysis"]["active_users"]),
         "conclusiones": (("ordinal", "proposition", "verdict", "basis", "rules"),
                          report["conclusions"]["items"]),

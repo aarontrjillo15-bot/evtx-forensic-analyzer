@@ -1,7 +1,8 @@
 """Exportador PDF nativo del informe pericial (ReportLab, sin dependencias del sistema).
 
-Sigue el modelo de peritaje judicial (estructura UNE 197010): portada con
-encabezado judicial y declaración de imparcialidad, índice con número de página,
+Sigue la estructura de informe pericial de UNE 197010, sin textos ligados a una
+jurisdicción: portada con encabezado pericial (judicial solo si se indicó una
+autoridad destinataria) y declaración de imparcialidad, índice con número de página,
 marcadores de navegación, encabezado con el código del caso en cada página, pie
 "Página N de M" y las 11 secciones del modelo. Estilo editorial sobrio: fondo
 blanco, tipografía serif y tablas periciales con cabecera gris claro.
@@ -188,8 +189,10 @@ class _ReportDoc(BaseDocTemplate):
         code = _plain(self.meta["report_code"])
         c.drawString(MARGIN_X, PAGE_H - 12 * mm, code)
         c.setFont(reg, 8)
+        ref = (f"· Expediente {self.judicial['expediente']}" if self.judicial["expediente"]
+               else f"· Caso {self.meta['case_number']}")
         c.drawString(MARGIN_X + pdfmetrics.stringWidth(code, bold, 8) + 4, PAGE_H - 12 * mm,
-                     _plain(f"· Expediente {self.judicial['expediente']}")[:80])
+                     _plain(ref)[:80])
         c.setFillColor(MUTED)
         c.drawRightString(PAGE_W - MARGIN_X, PAGE_H - 12 * mm,
                           _plain("Informe pericial · Confidencial"))
@@ -348,17 +351,19 @@ class _Builder:
 
     # --- secciones --------------------------------------------------------
     def cover(self):
-        """Portada y encabezado judicial (modelo de peritaje en Panamá)."""
+        """Portada con encabezado pericial; judicial solo si hay autoridad destinataria."""
         m, j, st = self.r["meta"], self.r["judicial"], self.st
         self.story.append(Spacer(1, 4 * mm))
         title = Paragraph(_t(m["title"]).upper(), st.h1)
         sub = Paragraph(_t("Análisis de registros de eventos de Windows (.evtx)") + "<br/>"
                         + _t(j["matter"]), st.muted)
-        box = Table([[Paragraph(f"<b>{_t(k)}</b>", st.small), self.cell(v)] for k, v in (
-            ("Expediente:", j["expediente"]), ("Código del informe:", m["report_code"]),
-            ("Fecha del informe:", j["date_short"]), ("Perito:", j["expert"]["name"]),
-            ("Entidad solicitante:", j["requester"]),
-            ("Normas:", ", ".join(m["standards"]) + ", UNE 197010"))],
+        rows = [("Código del informe:", m["report_code"]),
+                ("Expediente / causa:", j["expediente"]), ("Caso:", m["case_number"]),
+                ("Fecha del informe:", j["date_short"] + (f", {j['locality']}" if j["locality"] else "")),
+                ("Perito:", j["expert"]["name"]), ("Entidad solicitante:", j["requester"]),
+                ("Normas:", ", ".join(m["standards"]) + ", UNE 197010")]
+        box = Table([[Paragraph(f"<b>{_t(k)}</b>", st.small), self.cell(v)]
+                     for k, v in rows if v],
             colWidths=[30 * mm, 56 * mm])
         box.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.8, INK),
                                  ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -369,8 +374,12 @@ class _Builder:
         head.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"),
                                   ("LEFTPADDING", (0, 0), (0, 0), 0)]))
         self.story += [head, Spacer(1, 16 * mm)]
-        self.p(f'<b>{_t(j["authority"]).upper()}</b>', st.body, raw=True)
-        self.p(f'<b>{_t(j["salutation"])}</b>', st.body, raw=True)
+        if j["authority"]:
+            self.p(f'<b>{_t(j["authority"]).upper()}</b>', st.body, raw=True)
+            if j["salutation"]:
+                self.p(f'<b>{_t(j["salutation"])}</b>', st.body, raw=True)
+        else:
+            self.p(f'<b>{_t("INFORME TÉCNICO PERICIAL")}</b>', st.body, raw=True)
         self.story.append(Spacer(1, 6))
         self.p(j["intro"], st.just)
         self.story.append(Spacer(1, 6))
@@ -382,8 +391,8 @@ class _Builder:
                                   ("TOPPADDING", (0, 0), (-1, -1), 6),
                                   ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
         self.story += [oath, Spacer(1, 10 * mm)]
-        self.p("Documento confidencial. Contiene información de un proceso judicial o de "
-               "investigación; su difusión está limitada a las partes autorizadas.", st.small_muted)
+        self.p("Documento confidencial. Contiene información de una investigación o proceso; "
+               " su difusión está limitada a las partes autorizadas.", st.small_muted)
         self.story.append(PageBreak())
         from reportlab.platypus.doctemplate import NextPageTemplate
         self.story.insert(0, NextPageTemplate("body"))
@@ -406,6 +415,22 @@ class _Builder:
                                ("TOPPADDING", (0, 0), (-1, -1), 6),
                                ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
         self.story += [t, Spacer(1, 8)]
+        self.h3("Cronología esencial de los hechos")
+        self.p("Hechos relevantes en orden cronológico estricto, traducidos a lenguaje natural, con "
+               "la cuenta que los ejecutó y los EventRecordID que los respaldan. Hora UTC y hora "
+               f'local ({self.r["judicial"]["utc_label"]}).', self.st.muted)
+        self.table(("Ref.", "Fecha y hora", "Hecho e interpretación", "Técnica", "Ejecutado por",
+                    "EventRecordID"),
+                   [(self.cell(h["ref"], self.st.mono),
+                     self.cell(f'{_t(h["utc"][:19])} UTC<br/>{_t(h["local"][:19])}', self.st.mono, raw=True),
+                     self.cell(f'{self.sev(h["severity"], h["severity_label"])} <b>{_t(h["fact"])}</b>'
+                               f'<br/><font size="7" color="#444444">{_t(h["meaning"])}</font>', raw=True),
+                     self.cell(h["mitre"], self.st.mono),
+                     self.cell(f'{_t(h["actor"])}<br/><font size="7" color="#444444">'
+                               f'{_t(h["computer"])}</font>', raw=True),
+                     self.cell(h["record_ids"], self.st.mono)) for h in ex["chronology"]],
+                   (7, 14, 37, 11, 17, 14),
+                   empty="No se identificaron hechos de severidad media o superior.")
         for para in ex["narrative"]:
             self.p(para, self.st.just)
         self.kpis(ex["kpis"])
@@ -581,23 +606,34 @@ class _Builder:
         self.p("Para cada hecho de severidad alta o crítica se indica la cuenta que lo ejecutó "
                "(campo Subject o UserID del registro) y las sesiones abiertas en el mismo equipo "
                "en ese momento.", self.st.muted)
-        self.table(("Hecho", "Fecha (UTC)", "Equipo", "Ejecutado por", "Sesiones activas"),
+        self.table(("Hecho", "Fecha y hora", "Equipo", "Ejecutado por", "Sesiones activas"),
                    [(self.cell(f'{self.sev(u["severity"], u["severity_label"])} '
-                               f'<b>{_t(u["rule_id"])}</b> {_t(u["title"])}', raw=True),
-                     u["when"], u["computer"], u["actor"], u["active_sessions"])
+                               f'<b>{_t(u["ref"])}</b> {_t(u["title"])}', raw=True),
+                     self.cell(f'{_t(u["when"][:19])} UTC<br/>{_t(u["when_local"][:19])}',
+                               self.st.mono, raw=True),
+                     u["computer"], u["actor"], u["active_sessions"])
                     for u in an["active_users"]], (30, 15, 15, 20, 20),
                    empty="No hay hechos de severidad alta o crítica.")
 
         self.h3("7.4 Matriz de hallazgos y correlación MITRE ATT&CK")
         self.p(f'{len(an["findings"])} hallazgo(s) · técnicas: '
                f'{", ".join(an["techniques"]) or "—"}.', self.st.muted)
-        self.table(("Ref.", "Hallazgo", "Técnica", "Severidad", "Reg.", "Periodo (UTC)"),
-                   [(f'H-{i:02d} {f["rule_id"]}', f["title"],
-                     " ".join(t["id"] for t in f["mitre"]) or "—",
+        self.table(("Ref.", "Hallazgo y significado", "Técnica MITRE ATT&CK", "Ejecutado por",
+                    "Severidad", "Respaldo", "Periodo (UTC)"),
+                   [(self.cell(f'{_t(f["ref"])}<br/>{_t(f["rule_id"])}', self.st.mono, raw=True),
+                     self.cell(f'<b>{_t(f["title"])}</b><br/><font size="7" color="#444444">'
+                               f'{_t(f["impact"])}</font>', raw=True),
+                     self.cell("<br/>".join(f'{_t(t["id"])} {_t(t["name"])}' for t in f["mitre"])
+                               or "—", raw=True),
+                     f["actor"],
                      self.cell(self.sev(f["severity"], f["severity_label"]), raw=True),
-                     f["event_count"], f'{f["first_seen"]} a {f["last_seen"]}')
-                    for i, f in enumerate(an["findings"], 1)], (12, 31, 13, 11, 6, 27),
-                   num_cols=(4,), empty="Sin hallazgos.")
+                     self.cell(f'Event ID {_t(f["event_ids"])}<br/>{f["event_count"]} reg.: '
+                               f'{_t(", ".join(map(str, f["record_ids"][:4])))}'
+                               f'{"…" if f["event_count"] > 4 else ""}', raw=True),
+                     self.cell(f'{_t(f["first_seen"][:19])}<br/>{_t(f["last_seen"][:19])}',
+                               self.st.mono, raw=True))
+                    for f in an["findings"]], (8, 29, 15, 15, 9.5, 11, 12.5),
+                   empty="Sin hallazgos.")
 
         self.h3("7.5 Fichas técnicas de los hallazgos")
         for i, f in enumerate(an["findings"], 1):
@@ -606,15 +642,18 @@ class _Builder:
                 f' (+{f["record_ids_more"]} más)' if f["record_ids_more"] else "")
             rows = [
                 [Paragraph(f'{self.sev(f["severity"], f["severity_label"].upper())}  '
-                           f'<b>H-{i:02d} / {_t(f["rule_id"])}</b>  {_t(f["category"])}',
+                           f'<b>{_t(f["ref"])} / {_t(f["rule_id"])}</b>  {_t(f["category"])}',
                            self.st.small), ""],
                 [Paragraph(f'<b>{_t(f["title"])}</b>', self.st.body), ""],
             ]
-            for k, v in (("Técnica MITRE", mitre), ("Descripción", f["impact"]),
+            for k, v in (("Técnica MITRE", mitre), ("Interpretación", f["impact"]),
+                         ("Ejecutado por", f["actor"]),
                          ("Periodo (UTC)", f'{f["first_seen"]} a {f["last_seen"]}'),
-                         ("Registros de respaldo", f'{f["event_count"]} · EventRecordID {ids}'),
+                         ("Periodo (hora local)", f'{f["first_local"]} a {f["last_local"]}'),
+                         ("Registros de respaldo", f'{f["event_count"]} · Event ID '
+                                                   f'{f["event_ids"]} · EventRecordID {ids}'),
                          ("Archivo(s)", f["sources"]), ("Cuentas", f["users"]),
-                         ("IPs de origen", f["ips"])):
+                         ("IPs de origen", f["ips"]), ("Reproducción", f["reproduce"])):
                 if v:
                     rows.append([Paragraph(f"<b>{_t(k)}</b>", self.st.small), self.cell(v)])
             t = Table(rows, colWidths=[CONTENT_W * 0.22, CONTENT_W * 0.78])
@@ -650,17 +689,24 @@ class _Builder:
         tl = self.r["timeline"]
         self.h2(n, title)
         extra = "; la relación completa se entrega en el anexo CSV" if tl["truncated"] else ""
-        self.p(f'Eventos del catálogo con severidad contextual «{tl["min_severity"]}» o superior, '
-               f'en orden cronológico. Se indica la hora UTC y la hora local de Panamá '
-               f'(UTC{tl["utc_offset"]:+d}). Se muestran {tl["shown"]} de {tl["total"]}{extra}.',
-               self.st.muted)
-        self.table(("Fecha y hora UTC", "Hora local", "ID", "Severidad", "Equipo", "Cuenta",
-                    "Interpretación", "Record"),
+        self.p(f'Correlación cronológica estricta de los eventos con severidad contextual '
+               f'«{tl["min_severity"]}» o superior y de todos los registros que respaldan un '
+               f'hallazgo. Cada fila indica la hora UTC y la hora local ({tl["utc_label"]}), su '
+               f'interpretación en lenguaje natural, el EventRecordID que permite localizarla en '
+               f'la evidencia y el hallazgo al que pertenece. Se muestran {tl["shown"]} de '
+               f'{tl["total"]}{extra}.', self.st.muted)
+        self.table(("Fecha y hora UTC", "Hora local", "ID", "Severidad", "Equipo / cuenta",
+                    "Interpretación", "EventRecordID", "Hallazgo"),
                    [(self.cell(e["timestamp"][:19], self.st.mono),
                      self.cell(e["local"][:19], self.st.mono), e["event_id"],
                      self.cell(self.sev(e["severity"], e["severity_label"]), raw=True),
-                     e["computer"], e["user"], e["summary"], e["record_id"]) for e in tl["events"]],
-                   (12, 12, 5, 9, 13, 12, 30, 7), num_cols=(2, 7),
+                     self.cell(f'{_t(e["computer"])}<br/><font size="7" color="#444444">'
+                               f'{_t(e["user"] or "—")}</font>', raw=True),
+                     e["summary"],
+                     self.cell(f'{e["record_id"]}<br/><font size="6.5" color="#444444">'
+                               f'{_t(e["source_file"])}</font>', raw=True),
+                     self.cell(e["findings"] or "—", self.st.mono)) for e in tl["events"]],
+                   (11, 11, 6.5, 9, 14, 27, 12, 9.5), num_cols=(2,),
                    empty="No hay eventos con esa severidad.")
 
     def s9(self, n, title):
@@ -678,10 +724,10 @@ class _Builder:
         sig = c["signature"]
         lines = [f'<b>{_t(sig["name"])}</b>', _t(sig["title"])]
         if sig["id"]:
-            lines.append(_t(f'Cédula {sig["id"]}'))
+            lines.append(_t(f'Documento de identidad {sig["id"]}'))
         if sig["license"]:
-            lines.append(_t(f'Idoneidad n.º {sig["license"]}'))
-        lines.append(_t(f'{sig["city"]}, {sig["date"]}'))
+            lines.append(_t(f'Registro profesional n.º {sig["license"]}'))
+        lines.append(_t((f'{sig["locality"]}, ' if sig["locality"] else "") + sig["date"]))
         t = Table([[Paragraph("<br/>".join(lines), self.st.small)]], colWidths=[85 * mm])
         t.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 0.8, INK),
                                ("TOPPADDING", (0, 0), (-1, -1), 6),

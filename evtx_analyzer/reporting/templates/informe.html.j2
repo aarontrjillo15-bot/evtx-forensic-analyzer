@@ -88,7 +88,7 @@
 
   @page {
     size: A4; margin: 20mm 16mm 20mm;
-    @top-left { content: "{{ meta.report_code }} · Expediente {{ judicial.expediente }}"; font: 8.5pt Cambria, Georgia, serif; color: #444; }
+    @top-left { content: "{{ meta.report_code }}{% if judicial.expediente %} · Expediente {{ judicial.expediente }}{% endif %}"; font: 8.5pt Cambria, Georgia, serif; color: #444; }
     @top-right { content: "Informe pericial · Confidencial"; font: 8.5pt Cambria, Georgia, serif; color: #444; }
     @bottom-center { content: "Página " counter(page) " de " counter(pages); font: 8.5pt Cambria, Georgia, serif; color: #444; }
   }
@@ -123,17 +123,22 @@
       <div class="subtitle">Análisis de registros de eventos de Windows (.evtx)<br>{{ j.matter }}</div>
     </div>
     <div class="idbox">
-      <div><b>Expediente:</b><span>{{ j.expediente }}</span></div>
       <div><b>Código del informe:</b><span>{{ meta.report_code }}</span></div>
-      <div><b>Fecha del informe:</b><span>{{ j.date_short }}</span></div>
+      {% if j.expediente %}<div><b>Expediente / causa:</b><span>{{ j.expediente }}</span></div>{% endif %}
+      <div><b>Caso:</b><span>{{ meta.case_number }}</span></div>
+      <div><b>Fecha del informe:</b><span>{{ j.date_short }}{% if j.locality %}, {{ j.locality }}{% endif %}</span></div>
       <div><b>Perito:</b><span>{{ j.expert.name }}</span></div>
-      <div><b>Entidad solicitante:</b><span>{{ j.requester }}</span></div>
+      {% if j.requester %}<div><b>Entidad solicitante:</b><span>{{ j.requester }}</span></div>{% endif %}
       <div><b>Normas:</b><span>{{ meta.standards | join(", ") }}, UNE 197010</span></div>
     </div>
   </div>
 
+  {% if j.authority %}
   <div class="addressee">{{ j.authority }}</div>
-  <div class="salutation">{{ j.salutation }}</div>
+  {% if j.salutation %}<div class="salutation">{{ j.salutation }}</div>{% endif %}
+  {% else %}
+  <div class="addressee">Informe técnico pericial</div>
+  {% endif %}
   <p>{{ j.intro }}</p>
   <div class="oath"><b>Declaración de imparcialidad.</b> {{ j.oath }}</div>
 </header>
@@ -148,6 +153,18 @@
 <section class="sec" id="sec-1">
   <h2>1. {{ meta.sections[0].title }}</h2>
   <div class="verdict"><b>Nivel de compromiso técnico: {{ sev(ex.risk_level, ex.risk_label | upper) }}.</b> {{ ex.risk_verdict.split(": ", 1)[-1] }}</div>
+  <h3>Cronología esencial de los hechos</h3>
+  <p class="muted">Hechos relevantes en orden cronológico estricto, traducidos a lenguaje natural, con la cuenta que los ejecutó y los EventRecordID que los respaldan. Hora UTC y hora local ({{ j.utc_label }}).</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Ref.</th><th>Fecha y hora</th><th>Hecho e interpretación</th><th>Técnica</th><th>Ejecutado por</th><th>EventRecordID</th></tr></thead>
+    <tbody>{% for h in ex.chronology %}<tr>
+      <td class="mono nowrap"><a href="#h-{{ h.ref[2:] | int }}">{{ h.ref }}</a></td>
+      <td class="nowrap mono">{{ h.utc[:19] }} UTC<br>{{ h.local[:19] }}</td>
+      <td>{{ sev(h.severity, h.severity_label) }} <b>{{ h.fact }}</b><br><span class="small">{{ h.meaning }}</span></td>
+      <td class="mono">{{ h.mitre }}</td><td>{{ h.actor }}<br><span class="small">{{ h.computer }}</span></td>
+      <td class="mono">{{ h.record_ids }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">No se identificaron hechos de severidad media o superior.</td></tr>{% endfor %}</tbody>
+  </table></div>
   {% for p in ex.narrative %}<p>{{ p }}</p>{% endfor %}
   <div class="table-wrap"><table>
     <thead><tr>{% for k in ex.kpis %}<th>{{ k.label }}</th>{% endfor %}</tr></thead>
@@ -306,36 +323,42 @@
   <p class="muted">Para cada hecho de severidad alta o crítica se indica la cuenta que lo ejecutó (campo Subject o
     UserID del registro) y las sesiones abiertas en el mismo equipo en ese momento.</p>
   <div class="table-wrap"><table>
-    <thead><tr><th>Hecho</th><th>Fecha (UTC)</th><th>Equipo</th><th>Ejecutado por</th><th>Sesiones activas</th></tr></thead>
-    <tbody>{% for u in an.active_users %}<tr><td>{{ sev(u.severity, u.severity_label) }} <span class="mono">{{ u.rule_id }}</span> {{ u.title }}</td><td class="nowrap">{{ u.when }}</td><td>{{ u.computer }}</td><td>{{ u.actor }}</td><td>{{ u.active_sessions }}</td></tr>
+    <thead><tr><th>Hecho</th><th>Fecha y hora</th><th>Equipo</th><th>Ejecutado por</th><th>Sesiones activas</th></tr></thead>
+    <tbody>{% for u in an.active_users %}<tr><td>{{ sev(u.severity, u.severity_label) }} <span class="mono">{{ u.ref }}</span> {{ u.title }}</td><td class="nowrap mono">{{ u.when[:19] }} UTC<br>{{ u.when_local[:19] }}</td><td>{{ u.computer }}</td><td>{{ u.actor }}</td><td>{{ u.active_sessions }}</td></tr>
     {% else %}<tr><td colspan="5" class="muted">No hay hechos de severidad alta o crítica.</td></tr>{% endfor %}</tbody>
   </table></div>
 
   <h3>7.4 Matriz de hallazgos y correlación MITRE ATT&amp;CK</h3>
   <p class="muted">{{ an.findings | length }} hallazgo(s) · técnicas: {{ an.techniques | join(", ") or "—" }}.</p>
   <div class="table-wrap"><table>
-    <thead><tr><th>Ref.</th><th>Hallazgo</th><th>Técnica</th><th>Severidad</th><th class="num">Registros</th><th>Periodo (UTC)</th></tr></thead>
+    <thead><tr><th>Ref.</th><th>Hallazgo y significado</th><th>Técnica MITRE ATT&amp;CK</th><th>Ejecutado por</th><th>Severidad</th><th>Respaldo</th><th>Periodo (UTC)</th></tr></thead>
     <tbody>{% for f in an.findings %}<tr>
-      <td class="mono nowrap"><a href="#h-{{ loop.index }}">H-{{ "%02d" | format(loop.index) }}</a><br>{{ f.rule_id }}</td><td>{{ f.title }}</td>
-      <td class="mono">{% for t in f.mitre %}{{ t.id }}{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</td>
-      <td>{{ sev(f.severity, f.severity_label) }}</td><td class="num">{{ f.event_count }}</td>
-      <td class="nowrap">{{ f.first_seen }}<br>{{ f.last_seen }}</td></tr>
-    {% else %}<tr><td colspan="6" class="muted">Sin hallazgos.</td></tr>{% endfor %}</tbody>
+      <td class="mono nowrap"><a href="#h-{{ loop.index }}">{{ f.ref }}</a><br>{{ f.rule_id }}</td>
+      <td><b>{{ f.title }}</b><br><span class="small">{{ f.impact }}</span></td>
+      <td>{% for t in f.mitre %}<span class="mono">{{ t.id }}</span> {{ t.name }}{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</td>
+      <td>{{ f.actor }}</td>
+      <td>{{ sev(f.severity, f.severity_label) }}</td>
+      <td class="small">Event ID {{ f.event_ids }}<br>{{ f.event_count }} reg.: {{ f.record_ids[:4] | join(", ") }}{% if f.event_count > 4 %}…{% endif %}</td>
+      <td class="nowrap mono">{{ f.first_seen[:19] }}<br>{{ f.last_seen[:19] }}</td></tr>
+    {% else %}<tr><td colspan="7" class="muted">Sin hallazgos.</td></tr>{% endfor %}</tbody>
   </table></div>
 
   <h3>7.5 Fichas técnicas de los hallazgos</h3>
   {% for f in an.findings %}
   <div class="card" id="h-{{ loop.index }}">
-    <div class="head">{{ sev(f.severity, f.severity_label) }} · <span class="mono">H-{{ "%02d" | format(loop.index) }} / {{ f.rule_id }}</span> · {{ f.category }}</div>
+    <div class="head">{{ sev(f.severity, f.severity_label) }} · <span class="mono">{{ f.ref }} / {{ f.rule_id }}</span> · {{ f.category }}</div>
     <h4>{{ f.title }}</h4>
     <dl>
       <dt>Técnica MITRE</dt><dd>{% for t in f.mitre %}{{ t.id }} {{ t.name }}{% if not loop.last %}; {% endif %}{% else %}Sin técnica asociada{% endfor %}</dd>
-      <dt>Descripción</dt><dd>{{ f.impact }}</dd>
+      <dt>Interpretación</dt><dd>{{ f.impact }}</dd>
+      <dt>Ejecutado por</dt><dd>{{ f.actor }}</dd>
       <dt>Periodo (UTC)</dt><dd>{{ f.first_seen }} a {{ f.last_seen }}</dd>
-      <dt>Registros de respaldo</dt><dd>{{ f.event_count }} · EventRecordID {{ f.record_ids | join(", ") }}{% if f.record_ids_more %} (+{{ f.record_ids_more }} más){% endif %}</dd>
+      <dt>Periodo (hora local)</dt><dd>{{ f.first_local }} a {{ f.last_local }}</dd>
+      <dt>Registros de respaldo</dt><dd>{{ f.event_count }} · Event ID {{ f.event_ids }} · EventRecordID {{ f.record_ids | join(", ") }}{% if f.record_ids_more %} (+{{ f.record_ids_more }} más){% endif %}</dd>
       <dt>Archivo(s)</dt><dd>{{ f.sources }}</dd>
       <dt>Cuentas</dt><dd>{{ f.users }}</dd>
       <dt>IPs de origen</dt><dd>{{ f.ips }}</dd>
+      <dt>Reproducción</dt><dd>{{ f.reproduce }}</dd>
     </dl>
   </div>
   {% endfor %}
@@ -361,13 +384,13 @@
 {# ---------------------------------------------------------------- 8 #}
 <section class="sec" id="sec-8">
   <h2>8. {{ meta.sections[7].title }}</h2>
-  <p class="muted">Eventos del catálogo con severidad contextual «{{ timeline.min_severity }}» o superior, en orden cronológico.
-    Se indica la hora UTC y la hora local de Panamá (UTC{{ "%+d" | format(timeline.utc_offset) }}). Se muestran {{ timeline.shown }} de {{ timeline.total }}{% if timeline.truncated %}; la relación completa se entrega en el anexo CSV{% endif %}.</p>
+  <p class="muted">Correlación cronológica estricta de los eventos con severidad contextual «{{ timeline.min_severity }}» o superior y de todos los registros que respaldan un hallazgo.
+    Cada fila indica la hora UTC y la hora local ({{ timeline.utc_label }}), su interpretación en lenguaje natural, el EventRecordID que permite localizarla en la evidencia y el hallazgo al que pertenece. Se muestran {{ timeline.shown }} de {{ timeline.total }}{% if timeline.truncated %}; la relación completa se entrega en el anexo CSV{% endif %}.</p>
   <div class="table-wrap"><table>
-    <thead><tr><th>Fecha y hora UTC</th><th>Hora local</th><th class="num">ID</th><th>Severidad</th><th>Equipo</th><th>Cuenta</th><th>Interpretación</th><th class="num">Record</th></tr></thead>
+    <thead><tr><th>Fecha y hora UTC</th><th>Hora local</th><th class="num">ID</th><th>Severidad</th><th>Equipo / cuenta</th><th>Interpretación</th><th class="num">EventRecordID</th><th>Hallazgo</th></tr></thead>
     <tbody>{% for e in timeline.events %}<tr>
       <td class="nowrap mono">{{ e.timestamp[:19] }}</td><td class="nowrap mono">{{ e.local[:19] }}</td><td class="num">{{ e.event_id }}</td><td>{{ sev(e.severity, e.severity_label) }}</td>
-      <td>{{ e.computer }}</td><td>{{ e.user or "—" }}</td><td>{{ e.summary }}</td><td class="num">{{ e.record_id }}</td></tr>
+      <td>{{ e.computer }}<br><span class="small">{{ e.user or "—" }}</span></td><td>{{ e.summary }}</td><td class="num">{{ e.record_id }}<br><span class="small">{{ e.source_file }}</span></td><td class="mono">{{ e.findings or "—" }}</td></tr>
     {% else %}<tr><td colspan="8" class="muted">No hay eventos con esa severidad.</td></tr>{% endfor %}</tbody>
   </table></div>
 </section>
@@ -388,9 +411,9 @@
   <p class="formula">{{ c.closing_formula }}</p>
   <div class="signature">
     <b>{{ c.signature.name }}</b><br>{{ c.signature.title }}
-    {% if c.signature.id %}<br>Cédula {{ c.signature.id }}{% endif %}
-    {% if c.signature.license %}<br>Idoneidad n.º {{ c.signature.license }}{% endif %}
-    <br>{{ c.signature.city }}, {{ c.signature.date }}
+    {% if c.signature.id %}<br>Documento de identidad {{ c.signature.id }}{% endif %}
+    {% if c.signature.license %}<br>Registro profesional n.º {{ c.signature.license }}{% endif %}
+    <br>{% if c.signature.locality %}{{ c.signature.locality }}, {% endif %}{{ c.signature.date }}
   </div>
 </section>
 
@@ -433,7 +456,7 @@
 </section>
 
 <footer class="doc-foot">
-  <span>{{ meta.report_code }} · Expediente {{ judicial.expediente }}</span>
+  <span>{{ meta.report_code }}{% if judicial.expediente %} · Expediente {{ judicial.expediente }}{% endif %}</span>
   <span>{{ meta.tool }} v{{ meta.tool_version }} · {{ meta.generated_at }}</span>
 </footer>
 </main>
