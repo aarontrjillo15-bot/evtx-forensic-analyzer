@@ -97,3 +97,22 @@ def test_invalid_files(tmp_path, content):
         list(EvtxReader(f).iter_events())
     with pytest.raises(EvtxReadError):
         list(EvtxReader(tmp_path / "missing.evtx").iter_events())
+
+
+def test_engine_on_real_fixtures():
+    from evtx_analyzer.analysis.engine import ForensicAnalyzer
+    calls = []
+    result = ForensicAnalyzer().analyze_files([SECURITY, SYSTEM],
+                                              progress=lambda *a: calls.append(a))
+    assert {c[0] for c in calls} == {SECURITY.name, SYSTEM.name}
+    titles = [f.title for f in result.findings]
+    assert "Cuenta creada y elevada a administrador: WIN-03DLIIOFRRA\\fsir" in titles
+    assert "Servicio sospechoso instalado: PsExec" in titles
+    assert "Servicio sospechoso instalado: BCWipe service" in titles
+    pr = [f for f in result.findings if f.rule_id == "PR-001"]
+    assert {f.title for f in pr} == {
+        "WIN-03DLIIOFRRA\\fsir añadido al grupo Builtin\\Administrators",
+        "WIN-03DLIIOFRRA\\archir añadido al grupo Builtin\\Administrators"}
+    assert not any(f.rule_id == "AF-002" for f in result.findings)  # sin registros faltantes
+    assert result.summary.max_severity is Severity.CRITICAL
+    assert result.summary.total_events == 2261 + 1601
