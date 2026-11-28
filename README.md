@@ -1,26 +1,27 @@
 # EVTX Forensic Analyzer
 
-Herramienta forense de escritorio en Python para el análisis de registros de eventos de
-Windows (`.evtx`). Proyecto semestral de **Ciberinformática** de la Universidad Tecnológica de
-Panamá (Prof. Rafael Vejarano), alineado con **ISO/IEC 27037:2012** y **NIST SP 800-86**.
+Software forense de código abierto, escrito en Python, para la adquisición, verificación y
+análisis de registros de eventos de Windows (`.evtx`) y la emisión de un **informe pericial
+con validez procesal**. Su diseño se alinea con **ISO/IEC 27037:2012**, **NIST SP 800-86** y
+la estructura de informe pericial de la norma **UNE 197010:2015**.
 
-> **Estado: versión 1.0.0, las 6 fases completadas.** Núcleo forense, parser EVTX, motor de
-> hallazgos MITRE ATT&CK, interfaz gráfica (modo oscuro y claro) e informe pericial de 10
-> secciones en HTML, PDF, JSON y CSV. 131 pruebas automatizadas.
+> **Versión 1.0.0 (estable).** Gestión de casos con cadena de custodia, verificación
+> criptográfica PRE/POST, parser EVTX en streaming, motor de correlación MITRE ATT&CK, interfaz
+> gráfica (modo oscuro y claro) e informe pericial judicial en HTML, PDF, JSON y CSV.
+> 136 pruebas automatizadas.
 
 | Dashboard (modo oscuro) | Dashboard (modo claro) |
 |---|---|
 | ![Dashboard oscuro](docs/screenshots/03_dashboard.png) | ![Dashboard claro](docs/screenshots/10_claro_dashboard.png) |
 
 **Documentación:** [Manual de usuario](docs/USER_GUIDE.md) ·
-[Guion de sustentación y video](docs/GUION_DEMO.md) ·
-[Informe de muestra (PDF)](docs/informe_muestra/Informe_CASO-2026-0007.pdf) ·
+[Guion de demostración](docs/GUION_DEMO.md) ·
 [Muestras de prueba](tests/fixtures/README.md)
 
 ## Contenido
 
 1. [Qué hace](#qué-hace)
-2. [Fases del proyecto](#fases-del-proyecto)
+2. [Componentes](#componentes)
 3. [Arquitectura](#arquitectura)
 4. [Estándares forenses implementados](#estándares-forenses-implementados)
 5. [Event IDs soportados](#event-ids-soportados)
@@ -28,7 +29,7 @@ Panamá (Prof. Rafael Vejarano), alineado con **ISO/IEC 27037:2012** y **NIST SP
 7. [Instalación](#instalación)
 8. [Ejecución: interfaz gráfica](#ejecución-interfaz-gráfica)
 9. [Ejecución: consola](#ejecución-consola)
-10. [Informe pericial](#informe-pericial-10-secciones)
+10. [Informe pericial (UNE 197010)](#informe-pericial-une-197010)
 11. [Pruebas](#pruebas)
 12. [Estructura del repositorio](#estructura-del-repositorio)
 
@@ -48,20 +49,21 @@ Panamá (Prof. Rafael Vejarano), alineado con **ISO/IEC 27037:2012** y **NIST SP
    elevadas, borrado de registros, saltos de EventRecordID...).
 6. Repite los hashes (**POST**), compara PRE y POST y emite el **informe pericial**.
 
-## Fases del proyecto
+## Componentes
 
-| Fase | Alcance | Estado |
-|------|---------|--------|
-| 1 | Núcleo forense: caso, cadena de custodia, identificación de evidencia, hashes PRE/POST | ✅ |
-| 2 | Lector `.evtx` (python-evtx), normalización XML segura, catálogo de Event IDs, timeline | ✅ |
-| 3 | Motor de hallazgos: detectores MITRE ATT&CK, resolución de SID, sesiones, estadísticas | ✅ |
-| 4 | Interfaz gráfica CustomTkinter multihilo, con modo oscuro y modo claro | ✅ |
-| 5 | Informe pericial de 10 secciones: HTML imprimible, PDF nativo, JSON y CSV | ✅ |
-| 6 | Documentación, empaquetado (`pyproject.toml`), CLI desatendida y guion de sustentación | ✅ |
+| Componente | Responsabilidad | Módulos |
+|------------|-----------------|---------|
+| **Gestión de Casos y Custodia** | Alta del caso, ficha de cada evidencia (cabecera, CRC, banderas *dirty/full*) y bitácora de custodia encadenada con SHA-256 | `core/case_manager.py`, `core/evidence.py` |
+| **Verificación Criptográfica** | Hashes MD5, SHA-1 y SHA-256 PRE y POST en una sola lectura de solo lectura, con dictamen de integridad por algoritmo | `core/hash_verifier.py` |
+| **Parser en Streaming** | Lectura de `.evtx` con python-evtx registro a registro, XML seguro (sin XXE), normalización y timeline UTC | `parser/`, `analysis/timeline.py` |
+| **Motor de Correlación MITRE ATT&CK** | Catálogo de Event IDs, sesiones, resolución de SID y 17 detectores correlacionados con técnicas ATT&CK | `analysis/` |
+| **GUI CustomTkinter** | Interfaz multihilo con dashboard, timeline, centro de amenazas, modo oscuro/claro y arrastrar y soltar | `gui/` |
+| **Generador de Informes** | Informe pericial judicial (UNE 197010) en HTML, PDF, JSON y CSV, registrado en la custodia con su SHA-256 | `reporting/` |
 
 ## Arquitectura
 
-La herramienta sigue las **6 etapas** del proceso forense. La GUI y la consola comparten el
+El flujo de trabajo sigue las cuatro fases de NIST SP 800-86 (recolección, examen, análisis y
+reporte). La GUI y la consola comparten el
 mismo controlador (`AppController`), que no depende de Tkinter, así que ambos caminos
 producen exactamente el mismo resultado y se prueban igual.
 
@@ -72,19 +74,19 @@ flowchart LR
         CLI[Consola<br/>main.py]
     end
     CTL[AppController<br/>gui/controller.py]
-    subgraph E13[Etapas 1-3 · core]
+    subgraph E13[Casos, custodia y hashes · core]
         CASE[case_manager<br/>caso + custodia]
         EVI[evidence<br/>cabecera EVTX]
         HASH[hash_verifier<br/>MD5 · SHA-1 · SHA-256]
     end
-    subgraph E45[Etapas 4-5 · parser + analysis]
+    subgraph E45[Parser y correlación · parser + analysis]
         RDR[evtx_reader<br/>python-evtx]
         TL[timeline · sessions<br/>sid_resolver]
         DET[detectors<br/>MITRE ATT&CK]
         ST[stats]
     end
-    subgraph E6[Etapa 6 · reporting]
-        MOD[model<br/>10 secciones]
+    subgraph E6[Generador de informes · reporting]
+        MOD[model<br/>11 secciones UNE 197010]
         OUT[HTML · PDF · JSON · CSV]
     end
     GUI --> CTL
@@ -95,14 +97,14 @@ flowchart LR
     HASH -. PRE/POST .-> MOD
 ```
 
-| # | Etapa | Módulos | Salida |
-|---|-------|---------|--------|
-| 1 | Gestión del caso y cadena de custodia | `core/case_manager.py` | `cases/<caso>/case.json` |
-| 2 | Identificación de la evidencia | `core/evidence.py` | Ficha de evidencia (cabecera, banderas, CRC) |
-| 3 | Verificación de integridad | `core/hash_verifier.py` | Hashes PRE / POST y dictamen |
-| 4 | Análisis especializado | `parser/`, `analysis/timeline.py`, `sessions.py`, `sid_resolver.py` | Timeline UTC, sesiones |
-| 5 | Hallazgos y estadísticas | `analysis/detectors.py`, `stats.py`, `engine.py` | Hallazgos MITRE, resumen y dictamen de riesgo |
-| 6 | Informe pericial | `reporting/model.py`, `exporters.py`, `pdf.py` | `cases/<caso>/reports/` |
+| Paso | Componente | Salida |
+|------|------------|--------|
+| Alta del caso | Gestión de Casos y Custodia | `cases/<caso>/case.json` con la bitácora encadenada |
+| Registro de evidencias | Gestión de Casos + Verificación Criptográfica | Ficha de evidencia y hashes PRE |
+| Lectura y timeline | Parser en Streaming | Eventos normalizados en UTC, sesiones y SID |
+| Correlación | Motor de Correlación MITRE ATT&CK | Hallazgos, estadísticas y dictamen de riesgo |
+| Cierre | Verificación Criptográfica | Hashes POST y dictamen de integridad |
+| Informe | Generador de Informes | `cases/<caso>/reports/` (HTML, PDF, JSON, CSV) |
 
 Decisiones técnicas relevantes:
 
@@ -122,18 +124,25 @@ Decisiones técnicas relevantes:
 |-----------|----------------|
 | Identificación de la evidencia | Ficha por archivo: nombre, ruta, tamaño, versión EVTX, CRC de cabecera, banderas *dirty/full*, equipo de origen, rango temporal |
 | Adquisición sin alteración | Lectura con `mmap` de solo lectura; el hash POST confirma que nada cambió |
-| Preservación | Hashes MD5, SHA-1 y SHA-256 PRE y POST con comparación por algoritmo (Sección 3 del informe) |
+| Preservación | Hashes MD5, SHA-1 y SHA-256 PRE y POST con comparación por algoritmo (apartado 5.3 del informe) |
 | Cadena de custodia | Bitácora en la que cada entrada contiene el SHA-256 de la anterior; registra alta del caso, evidencias, análisis, verificaciones e informes generados |
 | Auditabilidad y repetibilidad | Umbrales de detección documentados en el informe, muestras públicas con SHA-256 publicado y pruebas automatizadas reproducibles |
 
 ### NIST SP 800-86: integración forense en la respuesta a incidentes
 
-| Fase NIST | Etapas | Qué hace la herramienta |
-|-----------|--------|-------------------------|
-| Recolección | 1-3 | Registro del caso, identificación de la evidencia y hashes PRE |
-| Examen | 4 | Lectura completa con python-evtx, normalización y timeline UTC; errores de lectura contabilizados |
-| Análisis | 5 | Catálogo de Event IDs, severidad contextual, sesiones, SID y detectores MITRE ATT&CK |
-| Reporte | 6 | Hash POST e informe pericial de 10 secciones, con el SHA-256 de cada archivo en la custodia |
+| Fase NIST | Componente | Qué hace la herramienta |
+|-----------|------------|-------------------------|
+| Recolección | Gestión de Casos y Custodia, Verificación Criptográfica | Registro del caso, identificación de la evidencia y hashes PRE |
+| Examen | Parser en Streaming | Lectura completa con python-evtx, normalización y timeline UTC; errores de lectura contabilizados |
+| Análisis | Motor de Correlación MITRE ATT&CK | Catálogo de Event IDs, severidad contextual, sesiones, SID y detectores |
+| Reporte | Verificación Criptográfica, Generador de Informes | Hash POST e informe pericial UNE 197010, con el SHA-256 de cada archivo en la custodia |
+
+### UNE 197010:2015: estructura del informe pericial
+
+El informe sigue el modelo formal de peritaje judicial: encabezado con expediente y autoridad
+destinataria, declaración de imparcialidad bajo juramento, objeto y proposiciones de la prueba,
+alcance y limitaciones, metodología con herramientas y versiones, conclusiones categóricas que
+responden a cada proposición y fórmula pericial de cierre con lugar, fecha y firma.
 
 ## Event IDs soportados
 
@@ -165,7 +174,7 @@ auditoría) se usan como contexto en la timeline y en la evaluación antiforense
 
 `ForensicAnalyzer` (`analysis/engine.py`) ejecuta lectura → timeline → SID → sesiones →
 detectores → estadísticas. Los umbrales están en `DetectionConfig` y se documentan en la
-Sección 4 del informe. Por defecto: 5 fallos en 10 min; spraying con 4 cuentas en 30 min;
+apartado 6.4 del informe. Por defecto: 5 fallos en 10 min; spraying con 4 cuentas en 30 min;
 horario laboral de 07:00 a 19:00, de lunes a viernes, en UTC-5.
 
 | Regla | Detección | MITRE ATT&CK |
@@ -248,7 +257,8 @@ Flujo típico (detallado en el [Manual de usuario](docs/USER_GUIDE.md)):
 3. **Dashboard**: KPIs, dictamen de riesgo, severidades, categorías y Top 5.
 4. **Timeline de eventos**: filtros, paginación e inspector con el XML original.
 5. **Centro de amenazas**: hallazgos con técnica MITRE y *Ver eventos* de respaldo.
-6. **Generar informe pericial**: botón de la barra lateral (Etapa 6) o del dashboard.
+6. **Generar informe pericial**: botón de la barra lateral (sección *Informe*) o del dashboard; el
+   modal pide los datos judiciales (autoridad, expediente, entidad solicitante, lugar).
 
 El selector **Oscuro / Claro** de la parte inferior de la barra lateral cambia el tema en
 caliente y recuerda la preferencia (`~/.evtx_forensic_analyzer.json`).
@@ -274,45 +284,56 @@ python main.py verificar --numero CASO-2026-0001 EV-XXXXXXXX     # hash POST man
 python main.py informe   --numero CASO-2026-0001 --formatos html,pdf,json,csv
 ```
 
-| Subcomando | Etapas | Resultado |
-|------------|--------|-----------|
-| `nuevo-caso` | 1 | Crea `cases/<caso>/` y abre la cadena de custodia |
-| `registrar` | 2-3 | Ficha de la evidencia y hashes PRE |
-| `analizar` | 3-5 | Timeline, hallazgos, hashes POST y exportaciones en `cases/<caso>/exports/` |
-| `verificar` | 3 | Recalcula hashes y emite el dictamen de integridad |
-| `informe` | 3-6 | Análisis completo e informe en `cases/<caso>/reports/` (o `--salida`) |
+| Subcomando | Resultado |
+|------------|-----------|
+| `nuevo-caso` | Crea `cases/<caso>/` y abre la cadena de custodia |
+| `registrar` | Ficha de la evidencia y hashes PRE |
+| `analizar` | Timeline, hallazgos, hashes POST y exportaciones en `cases/<caso>/exports/` |
+| `verificar` | Recalcula hashes y emite el dictamen de integridad |
+| `informe` | Análisis completo e informe en `cases/<caso>/reports/` (o `--salida`) |
 
 Códigos de salida: `0` correcto, `1` error (caso inexistente, archivo no EVTX...), `2` la
 evidencia no supera la verificación de integridad.
 
-## Informe pericial (10 secciones)
+## Informe pericial (UNE 197010)
 
-Muestra generada con las evidencias de `tests/fixtures`:
-[PDF](docs/informe_muestra/Informe_CASO-2026-0007.pdf) ·
-[HTML](docs/informe_muestra/Informe_CASO-2026-0007.html) ·
-[JSON](docs/informe_muestra/Informe_CASO-2026-0007.json).
+| Portada judicial (PDF) | Informe HTML |
+|---|---|
+| ![Portada del informe](docs/screenshots/16_informe_pdf.png) | ![Informe HTML](docs/screenshots/15_informe_html.png) |
+
+**Encabezado judicial:** recuadro con expediente, código del informe (`IPF-<caso>`), fecha,
+perito y entidad solicitante; autoridad destinataria (por defecto, *Autoridad Judicial /
+Ministerio Público de la República de Panamá*), comparecencia del perito y **declaración de
+imparcialidad bajo juramento**. Los datos judiciales se editan en el modal de la GUI y se
+guardan por caso en `cases/<caso>/report_options.json`.
 
 | # | Sección | Contenido |
 |---|---------|-----------|
-| 1 | Datos del caso y cadena de custodia | Caso, perito, organización, estado de preservación y bitácora encadenada |
-| 2 | Identificación de evidencias | Archivo, tamaño, versión EVTX, fecha de adquisición, equipo de origen, banderas de cabecera |
-| 3 | Integridad criptográfica | Tabla MD5 / SHA-1 / SHA-256 PRE vs POST con resultado por algoritmo |
-| 4 | Entorno y herramientas | Versión de la herramienta, Python, librerías, metodología NIST SP 800-86 y umbrales |
-| 5 | Resumen ejecutivo | KPIs, dictamen de riesgo global y narrativa automática |
-| 6 | Autenticación y cuentas | 4624/4625, tipos de logon, motivos de fallo, cuentas privilegiadas o anómalas |
-| 7 | Matriz de hallazgos MITRE ATT&CK | Técnica, severidad, registros de respaldo, marcas UTC, impacto y recomendación |
-| 8 | Línea de tiempo forense | Eventos críticos y altos en orden cronológico UTC |
-| 9 | Evaluación antiforense | 1102 / 104 / 4719, saltos de EventRecordID, brechas temporales, estado de cabeceras |
-| 10 | Conclusiones y recomendaciones | Contención, credenciales, preservación legal, ampliación de la adquisición; firma del perito |
+| 1 | Resumen ejecutivo | Nivel de compromiso, narrativa, KPIs y respuesta breve a cada proposición |
+| 2 | Objeto del peritaje y proposiciones de la prueba | Finalidad del encargo y preguntas técnicas a responder |
+| 3 | Alcance y limitaciones | Qué se examinó y qué no puede afirmarse con estas fuentes |
+| 4 | Antecedentes del caso | Descripción del encargo y sistemas de origen |
+| 5 | Fuentes de información y cadena de custodia | Fichas de evidencia, obtención, hashes MD5 / SHA-1 / SHA-256 PRE vs POST y bitácora encadenada |
+| 6 | Metodología y entorno técnico | Métodos deductivo, analítico y comparativo; fases NIST; herramientas con versión; umbrales; normas |
+| 7 | Análisis forense detallado y hallazgos | Fichas de artefactos, autenticación, **usuario activo** en cada hecho, matriz MITRE ATT&CK, fichas técnicas y evaluación antiforense |
+| 8 | Línea de tiempo forense | Eventos altos y críticos con hora **UTC** y hora local de Panamá (**UTC-5**) |
+| 9 | Conclusiones periciales | PRIMERA, SEGUNDA...: respuesta categórica (SÍ / NO / NO CONSTA) a cada proposición, con su fundamento y fórmula de cierre firmada |
+| 10 | Recomendaciones de seguridad y mitigación | Medidas priorizadas vinculadas a los hallazgos |
+| 11 | Anexos y glosario técnico | Glosario, catálogo de Event IDs, SID resueltos y sesiones privilegiadas o remotas |
 
-* **HTML** autocontenido y responsive, con `@media print`: A4, cada sección en página nueva,
-  encabezados de tabla repetidos y severidades en color. Los datos del registro siempre se
-  escapan, de modo que un nombre de usuario malicioso no ejecuta código.
-* **PDF** nativo (ReportLab) con portada, índice con páginas, marcadores, encabezado
-  "CONFIDENCIAL" y "Página N de M".
+Fórmula de cierre: *"Esta es mi fiel y técnica Información Pericial, que someto al más
+ilustrado dictamen de la Autoridad Competente en Penonomé, a los [fecha], y para que conste,
+firmo: [perito], Perito en Informática Forense."*
+
+* **Estilo editorial**: fondo blanco, tipografía serif, tablas periciales con cabecera gris y
+  el código del caso en el encabezado de cada página, con numeración "Página X de Y".
+* **HTML** autocontenido y responsive, con `@media print` (A4, cada sección en página nueva).
+  Los datos del registro siempre se escapan: un nombre de usuario malicioso no ejecuta código.
+* **PDF** nativo (ReportLab) con portada judicial, índice con páginas y marcadores.
 * **JSON** con el modelo completo. **CSV** (`;`, UTF-8 con BOM para Excel) para hallazgos,
-  timeline, evidencias, integridad, custodia y cuentas.
+  timeline, evidencias, integridad, custodia, cuentas, usuario activo y conclusiones.
 * Cada archivo generado queda en la cadena de custodia con su SHA-256 (`INFORME_GENERADO`).
+  Los informes contienen datos del caso y **no se versionan** (`.gitignore`).
 
 ## Pruebas
 
@@ -322,7 +343,7 @@ pytest                                  # Windows / Linux con escritorio
 xvfb-run -a pytest                      # Linux sin pantalla (incluye las pruebas de la GUI)
 ```
 
-Las 131 pruebas cubren el núcleo forense, el parser con las muestras reales, cada detector
+Las 136 pruebas cubren el núcleo forense, el parser con las muestras reales, cada detector
 con escenarios de ataque sintéticos, el controlador, la GUI (prueba de humo y cambio de tema),
 los cuatro formatos del informe y la consola. `pyproject.toml` convierte cualquier advertencia
 en error (`filterwarnings = ["error"]`), así que la suite pasa **sin advertencias**. Sin
@@ -339,22 +360,21 @@ evtx-forensic-analyzer/
 ├── pyproject.toml              # Empaquetado (comando evtx-analyzer) y configuración de pytest
 ├── requirements.txt / requirements-dev.txt
 ├── evtx_analyzer/
-│   ├── core/                   # Etapas 1-3: caso, custodia, evidencia, hashes, modelo, catálogo
-│   ├── parser/                 # Etapa 4: lectura .evtx con python-evtx y XML seguro
-│   ├── analysis/               # Etapas 4-5: timeline, sesiones, SID, detectores, estadísticas
-│   ├── gui/                    # Interfaz CustomTkinter: app, vistas, controlador, tema
-│   └── reporting/              # Etapa 6: modelo del informe, HTML (Jinja2), PDF, JSON, CSV
+│   ├── core/                   # Gestión de casos y custodia, evidencia, verificación criptográfica
+│   ├── parser/                 # Parser en streaming (python-evtx) y XML seguro
+│   ├── analysis/               # Motor de correlación: timeline, sesiones, SID, detectores MITRE
+│   ├── gui/                    # GUI CustomTkinter: app, vistas, controlador, tema
+│   └── reporting/              # Generador de informes UNE 197010: modelo, HTML, PDF, JSON, CSV
 ├── tests/                      # Pruebas (pytest) y fixtures/ con muestras .evtx documentadas
 ├── tools/                      # Generador de capturas de pantalla
-├── docs/                       # USER_GUIDE.md, GUION_DEMO.md, capturas e informe de muestra
+├── docs/                       # Manual de usuario, guion de demostración y capturas
 ├── data/samples/               # Lugar para evidencias propias (no versionadas)
 └── cases/                      # Casos generados localmente (no versionados)
 ```
 
 ## Créditos
 
-* Autor: **Aaron Alcides Trujillo Villalobos**, Universidad Tecnológica de Panamá.
-* Curso: Ciberinformática, Prof. Rafael Vejarano.
+* Autor y mantenedor: **Aaron Alcides Trujillo Villalobos**, Perito en Informática Forense.
 * Muestras de prueba: `security.evtx` y `system.evtx` del proyecto
   [python-evtx](https://github.com/williballenthin/python-evtx) (Apache-2.0). Ver
   [tests/fixtures/README.md](tests/fixtures/README.md).

@@ -1,9 +1,8 @@
-# Guion de sustentación y video demostrativo
+# Guion de demostración en video
 
-**Proyecto:** EVTX Forensic Analyzer 1.0. Análisis forense de registros de eventos de Windows.
-**Curso:** Ciberinformática, Universidad Tecnológica de Panamá. **Profesor:** Rafael Vejarano.
-**Autor:** Aaron Alcides Trujillo Villalobos.
-**Duración objetivo:** unos 10 minutos (video de YouTube y presentación oral).
+**Producto:** EVTX Forensic Analyzer 1.0. Análisis forense de registros de eventos de Windows.
+**Autor:** Aaron Alcides Trujillo Villalobos, Perito en Informática Forense.
+**Duración objetivo:** unos 10 minutos (video de demostración y presentación técnica).
 
 Cada bloque indica lo que **se dice** (narración), lo que **se muestra** en pantalla y el
 **resultado esperado** con las muestras incluidas en el repositorio. Las cifras corresponden a
@@ -14,21 +13,21 @@ Cada bloque indica lo que **se dice** (narración), lo que **se muestra** en pan
 ## Preparación (antes de grabar)
 
 - [ ] Entorno virtual activo y dependencias instaladas (`pip install -r requirements.txt`).
-- [ ] `pytest` en verde (131 pruebas) para mostrarlo si el profesor lo pide.
+- [ ] `pytest` en verde (136 pruebas) para mostrarlo si se solicita.
 - [ ] Carpeta `cases/` vacía o con un número de caso nuevo disponible (p. ej., `CASO-2026-0007`).
 - [ ] Copias de trabajo de las muestras en una carpeta visible, p. ej. `C:\evidencias\`.
 - [ ] Aplicación en **modo oscuro** al iniciar; resolución 1440×900 o superior; zoom del
       sistema al 100 %.
 - [ ] Navegador y visor PDF cerrados (se abrirán durante la demo).
 - [ ] Notificaciones del sistema desactivadas; micrófono probado.
-- [ ] Como respaldo: [informe de muestra](informe_muestra/Informe_CASO-2026-0007.pdf) y
-      capturas en `docs/screenshots/` por si falla algo en vivo.
+- [ ] Como respaldo: un informe generado previamente con las muestras (fuera del repositorio)
+      y las capturas de `docs/screenshots/` por si falla algo en vivo.
 
 ---
 
 ## Minuto 0:00 - 2:00 · Introducción, objetivos y normativa
 
-**Se muestra:** portada del README en GitHub (tabla de fases y diagrama de arquitectura) y
+**Se muestra:** portada del README en GitHub (tabla de componentes y diagrama de arquitectura) y
 después la aplicación abierta en *Caso y evidencias*.
 
 **Narración:**
@@ -43,11 +42,12 @@ después la aplicación abierta en *Caso y evidencias*.
 >
 > La herramienta se apoya en dos normas. **ISO/IEC 27037** guía la identificación, adquisición y
 > preservación de la evidencia y la cadena de custodia. **NIST SP 800-86** define las cuatro
-> fases que sigo: recolección, examen, análisis y reporte. Las implementé en **6 etapas**:
-> gestión del caso, identificación de la evidencia, integridad con hashes, análisis con
-> python-evtx, generación de hallazgos mapeados a **MITRE ATT&CK** e informe pericial."
+> fases del proceso: recolección, examen, análisis y reporte. Y el informe sigue la estructura
+> de peritaje judicial de **UNE 197010**. La herramienta se organiza en seis componentes:
+> gestión de casos y custodia, verificación criptográfica, parser en streaming, motor de
+> correlación **MITRE ATT&CK**, interfaz gráfica y generador de informes."
 
-**Mensajes clave:** 6 etapas ↔ 4 fases NIST; la evidencia nunca se modifica (solo lectura);
+**Mensajes clave:** seis componentes ↔ cuatro fases NIST; la evidencia nunca se modifica (solo lectura);
 cada afirmación del informe remite a registros concretos (EventRecordID).
 
 ---
@@ -132,13 +132,15 @@ cada afirmación del informe remite a registros concretos (EventRecordID).
 
 1. **Caso y evidencias → Integridad criptográfica**: *"Evidencia íntegra"* con ✓ en MD5,
    SHA-1 y SHA-256 (PRE = POST). Pulsar **↻ Verificar ahora** para repetirlo en vivo.
-2. Barra lateral: **Generar informe pericial**. En el modal, marcar **HTML** y **PDF** y
-   mostrar la carpeta de destino y la lista de 10 secciones. Pulsar **Generar informe**: el
+2. Barra lateral: **Generar informe pericial**. En el modal, completar los **datos
+   judiciales** (autoridad destinataria, expediente, entidad solicitante, lugar), marcar
+   **HTML** y **PDF** y mostrar la lista de 11 secciones. Pulsar **Generar informe**: el
    diálogo final lista los archivos con su SHA-256.
-3. Abrir el **PDF**: portada con el dictamen, índice, Sección 3 (tabla PRE/POST), Sección 7
-   (matriz MITRE) y Sección 10 (conclusiones, recomendaciones y firma).
-4. Abrir el **HTML**: Sección 5 (resumen ejecutivo) y mostrar la vista de impresión
-   (`Ctrl+P`): cada sección empieza en página nueva.
+3. Abrir el **PDF**: portada judicial (expediente, autoridad, juramento de imparcialidad),
+   índice, sección 5 (hashes PRE/POST y custodia), sección 7 (usuario activo y matriz MITRE)
+   y sección 9 (conclusiones PRIMERA a SEXTA y fórmula de cierre firmada).
+4. Abrir el **HTML**: sección 8 (línea de tiempo en UTC y hora local UTC-5) y mostrar la vista
+   de impresión (`Ctrl+P`): cada sección empieza en página nueva y el pie dice "Página X de Y".
 5. Volver a la **cadena de custodia**: entradas `HASH_POST_ANALYSIS` e `INFORME_GENERADO` con
    el SHA-256 de cada informe.
 
@@ -148,10 +150,12 @@ cada afirmación del informe remite a registros concretos (EventRecordID).
 > coinciden exactamente con los PRE: queda **demostrado que la evidencia no se alteró** durante
 > el procesamiento, que es el requisito central de preservación de la ISO 27037.
 >
-> El informe pericial tiene **10 secciones**: datos del caso y custodia, identificación de
-> evidencias, integridad, entorno y metodología NIST, resumen ejecutivo, autenticación,
-> matriz MITRE, línea de tiempo, evaluación antiforense y conclusiones. Se genera en PDF y
-> HTML para lectura, y en JSON y CSV para interoperar con otras herramientas.
+> El informe sigue el modelo de peritaje judicial de **UNE 197010**, en 11 secciones: resumen
+> ejecutivo, objeto y proposiciones de la prueba, alcance y limitaciones, antecedentes, fuentes
+> y cadena de custodia, metodología, análisis y hallazgos, línea de tiempo, conclusiones
+> periciales, recomendaciones y anexos. Las conclusiones responden de forma categórica a cada
+> proposición, y el informe cierra con la fórmula pericial y la firma. Se genera en PDF y HTML
+> para lectura, y en JSON y CSV para interoperar con otras herramientas.
 >
 > Además, el SHA-256 de cada informe se guarda en la cadena de custodia: si alguien modifica
 > el PDF después de emitirlo, se puede demostrar."
@@ -160,7 +164,7 @@ cada afirmación del informe remite a registros concretos (EventRecordID).
 
 ## Minuto 9:00 - 10:00 · Conclusiones y cierre técnico
 
-**Se muestra:** README (tabla de fases), terminal con `pytest` en verde y
+**Se muestra:** README (tabla de componentes), terminal con `pytest` en verde y
 `python main.py --help`.
 
 **Narración:**
@@ -170,7 +174,7 @@ cada afirmación del informe remite a registros concretos (EventRecordID).
 > y el informe queda protegido por su propio hash.
 >
 > En lo técnico: lectura en streaming con python-evtx, XML procesado sin resolver entidades
-> externas, trabajo pesado en hilos secundarios, **131 pruebas automatizadas** y un modo de
+> externas, trabajo pesado en hilos secundarios, **136 pruebas automatizadas** y un modo de
 > consola para ejecución desatendida (`python main.py analizar` e `informe`).
 >
 > Como trabajo futuro: incorporar Sysmon y PowerShell, correlación entre varios equipos y
@@ -178,7 +182,7 @@ cada afirmación del informe remite a registros concretos (EventRecordID).
 
 ---
 
-## Preguntas probables en la sustentación
+## Preguntas frecuentes
 
 | Pregunta | Respuesta breve |
 |----------|-----------------|
@@ -187,14 +191,14 @@ cada afirmación del informe remite a registros concretos (EventRecordID).
 | ¿Qué significa *dirty*? | La bandera de la cabecera indica que el registro no se cerró limpiamente; es normal en copias en caliente y se documenta, no invalida la evidencia. |
 | ¿Cómo se protege la cadena de custodia? | Cada entrada incluye el SHA-256 de la anterior (encadenamiento); `verify_custody_chain` detecta la primera entrada alterada. |
 | ¿Cómo evita falsos positivos? | Severidad contextual: por ejemplo, un servicio solo es crítico si su binario coincide con patrones sospechosos, y las cuentas de sistema (`S-1-5-18`) se excluyen de ciertas reglas. Los umbrales se documentan en el informe. |
-| ¿Qué pasa si se borró el log? | Los eventos 1102/104 generan un hallazgo crítico (T1070.001); los saltos de EventRecordID y las brechas temporales se reportan en la Sección 9. |
+| ¿Qué pasa si se borró el log? | Los eventos 1102/104 generan un hallazgo crítico (T1070.001); los saltos de EventRecordID y las brechas temporales se reportan en el apartado 7.6 del informe. |
 | ¿Qué limitaciones tiene? | Depende de la política de auditoría del equipo (lo que no se registró no se detecta); analiza Security y System, pero no Sysmon todavía; la hora local de los equipos se normaliza a UTC. |
-| ¿Cómo se verifica que funciona? | 131 pruebas: muestras reales con SHA-256 publicado y escenarios de ataque sintéticos para cada detector (fuerza bruta, spraying, PtH, borrado de log...). |
+| ¿Cómo se verifica que funciona? | 136 pruebas: muestras reales con SHA-256 publicado y escenarios de ataque sintéticos para cada detector (fuerza bruta, spraying, PtH, borrado de log...). |
 
 ## Checklist de grabación (YouTube)
 
 - [ ] Título: *"EVTX Forensic Analyzer: análisis forense de registros de Windows (ISO 27037 /
-      NIST 800-86)"*.
+      NIST 800-86 / UNE 197010)"*.
 - [ ] Descripción con el enlace al repositorio, minutos clave (0:00 Introducción · 2:00
       Preservación · 4:00 Demo · 7:00 Integridad e informe · 9:00 Conclusiones) y créditos de
       las muestras (python-evtx, Apache-2.0).

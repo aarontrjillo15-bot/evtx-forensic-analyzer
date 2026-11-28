@@ -41,7 +41,7 @@ python main.py
 | Zona | Función |
 |------|---------|
 | Barra lateral: **Navegación** | Caso y evidencias · Dashboard · Timeline de eventos · Centro de amenazas |
-| Barra lateral: **Etapa 6** | Botón *Generar informe pericial* (se activa tras el análisis) |
+| Barra lateral: **Informe** | Botón *Generar informe pericial* (se activa tras el análisis) |
 | Barra lateral: **Caso activo** | Número y nombre del caso, estado (*SIN EVIDENCIA*, *N EVIDENCIA(S)*, *ANALIZADO*) e integridad (*✓ ÍNTEGRA* / *✕ ALTERADA*) |
 | Barra lateral: **Apariencia** | Selector *Oscuro / Claro* |
 | Barra de estado (inferior) | Progreso de la tarea en curso, porcentaje y botón *Cancelar* |
@@ -150,6 +150,10 @@ WIN-03DLIIOFRRA\fsir* (T1136.001) y altas de `fsir` y `archir` en *Administrator
 1. Pulsa **Generar informe pericial** (barra lateral) o **⎙ Generar informe** (dashboard).
    Ambos se habilitan cuando el caso ya fue analizado.
 2. En el modal:
+   * completa los **datos judiciales**: autoridad destinataria (por defecto, *Autoridad
+     Judicial / Ministerio Público de la República de Panamá*), expediente, entidad
+     solicitante, lugar de firma (por defecto, *Penonomé*) y, si corresponde, cédula e
+     idoneidad del perito. Se guardan con el caso (`report_options.json`);
    * marca los **formatos**: HTML, PDF, JSON y CSV (HTML y PDF vienen seleccionados);
    * elige la **carpeta de destino** (por defecto `cases/<caso>/reports/`) y el **nombre** base;
    * **👁 Previsualizar** abre el HTML en el navegador sin registrarlo;
@@ -162,11 +166,29 @@ WIN-03DLIIOFRRA\fsir* (T1136.001) y altas de `fsir` y `archir` en *Administrator
 
 ![Informe HTML](screenshots/15_informe_html.png)
 
-El informe tiene **10 secciones**: datos del caso y custodia · evidencias · integridad PRE/POST
-· entorno y metodología · resumen ejecutivo · autenticación y cuentas · matriz MITRE ATT&CK ·
-timeline forense · evaluación antiforense · conclusiones y recomendaciones. El HTML se puede
-imprimir a PDF desde el navegador: cada sección empieza en una página nueva. Ver el
-[informe de muestra](informe_muestra/Informe_CASO-2026-0007.pdf).
+El informe sigue el modelo de peritaje judicial de la norma **UNE 197010**. Abre con un
+encabezado judicial (expediente, código del informe, autoridad destinataria, comparecencia del
+perito y declaración de imparcialidad bajo juramento) y continúa en **11 secciones**:
+
+1. Resumen ejecutivo
+2. Objeto del peritaje y proposiciones de la prueba
+3. Alcance y limitaciones
+4. Antecedentes del caso
+5. Fuentes de información y cadena de custodia (hashes PRE/POST)
+6. Metodología y entorno técnico (métodos deductivo, analítico y comparativo; herramientas con versión)
+7. Análisis forense detallado y hallazgos (fichas técnicas, usuario activo, MITRE ATT&CK)
+8. Línea de tiempo forense (UTC y hora local UTC-5)
+9. Conclusiones periciales (PRIMERA, SEGUNDA... con respuesta SÍ / NO / NO CONSTA)
+10. Recomendaciones de seguridad y mitigación
+11. Anexos y glosario técnico
+
+Cierra con la fórmula pericial (*"Esta es mi fiel y técnica Información Pericial, que someto al
+más ilustrado dictamen de la Autoridad Competente en Penonomé..."*) y la firma del perito. Cada
+página muestra el código del caso y la numeración "Página X de Y". El HTML se puede imprimir a
+PDF desde el navegador: cada sección empieza en una página nueva.
+
+> Los informes contienen datos del caso: no los subas al repositorio. `.gitignore` excluye
+> `cases/`, `reports/` y cualquier `Informe_*` generado.
 
 ## 10. Modo oscuro y modo claro
 
