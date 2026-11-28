@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum, IntEnum
+from functools import cached_property
 from typing import Any, Optional
 
 from .timeutils import from_iso, to_iso
@@ -114,6 +115,19 @@ def describe_failure_code(code: Optional[str]) -> str:
     return LOGON_FAILURE_CODES.get(code.strip().lower(), f"Código no catalogado ({code})")
 
 
+#: Niveles estándar de Windows Event Log (System/Level).
+LEVEL_NAMES: dict[int, str] = {
+    0: "LogAlways", 1: "Crítico", 2: "Error", 3: "Advertencia", 4: "Información", 5: "Detallado",
+}
+
+
+def _opt_int(value: Any) -> Optional[int]:
+    try:
+        return None if value in (None, "") else int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 # Nombres de campo de EventData usados para normalizar usuario, origen, etc.
 _USER_FIELDS = ("TargetUserName", "SubjectUserName", "AccountName", "param1")
 _IP_FIELDS = ("IpAddress", "SourceAddress", "ClientAddress")
@@ -135,6 +149,11 @@ class EvtxEvent:
         data: pares nombre/valor de EventData/UserData.
         source_file: archivo .evtx de procedencia (trazabilidad).
         raw_xml: XML original, opcional (anexos del informe).
+        process_id / thread_id: System/Execution del proceso que registró el evento.
+        user_sid: System/Security/@UserID (cuando el proveedor lo registra).
+        keywords: máscara de palabras clave (0x8020... = Audit Success,
+            0x8010... = Audit Failure).
+        task / opcode / version: metadatos del esquema del proveedor.
     """
 
     record_id: int
@@ -147,13 +166,20 @@ class EvtxEvent:
     data: dict[str, str] = field(default_factory=dict)
     source_file: str = ""
     raw_xml: Optional[str] = None
+    process_id: Optional[int] = None
+    thread_id: Optional[int] = None
+    user_sid: str = ""
+    keywords: str = ""
+    task: int = 0
+    opcode: int = 0
+    version: int = 0
 
     # --- campos derivados -------------------------------------------------
     def get_field(self, name: str, default: str = "") -> str:
         value = self.data.get(name)
         return default if value is None else str(value)
 
-    @property
+    @cached_property
     def definition(self):
         from .event_catalog import get_definition
         return get_definition(self.event_id, self.channel, self.provider)
@@ -164,9 +190,31 @@ class EvtxEvent:
         return d.category if d else EventCategory.OTHER
 
     @property
-    def severity(self) -> Severity:
+    def base_severity(self) -> Severity:
+        """Severidad del catálogo, sin contexto."""
         d = self.definition
         return d.severity if d else Severity.INFO
+
+    @property
+    def severity(self) -> Severity:
+        """Severidad ajustada al contexto del evento (grupo privilegiado,
+        servicio sospechoso, logon remoto...). Ver ``core.interpretation``."""
+        from .interpretation import assess_severity
+        return assess_severity(self)
+
+    @property
+    def level_name(self) -> str:
+        return LEVEL_NAMES.get(self.level, str(self.level))
+
+    @property
+    def audit_result(self) -> str:
+        """'Éxito' / 'Fallo' según Keywords en eventos de auditoría."""
+        kw = self.keywords.lower()
+        if kw.startswith("0x8020"):
+            return "Éxito"
+        if kw.startswith("0x8010"):
+            return "Fallo"
+        return ""
 
     @property
     def description(self) -> str:
@@ -180,6 +228,10 @@ class EvtxEvent:
 
     @property
     def target_user(self) -> str:
+        """Cuenta afectada por el evento (en 4728/4732, el miembro añadido)."""
+        if self.event_id in (4728, 4732):
+            from .interpretation import member_account
+            return member_account(self)
         for name in _USER_FIELDS:
             value = self.get_field(name)
             if value and value not in _EMPTY_VALUES:
@@ -219,17 +271,9 @@ class EvtxEvent:
 
     @property
     def summary(self) -> str:
-        """Línea legible para tablas y línea de tiempo."""
-        parts = [self.description]
-        if self.target_user:
-            parts.append(f"usuario={self.target_user}")
-        if self.logon_type is not None:
-            parts.append(f"tipo={self.logon_type.value} ({self.logon_type.description})")
-        if self.source_ip:
-            parts.append(f"origen={self.source_ip}")
-        if self.event_id == 4625 and self.failure_reason:
-            parts.append(f"motivo={self.failure_reason}")
-        return " | ".join(parts)
+        """Interpretación legible del evento para tablas, timeline e informe."""
+        from .interpretation import interpret
+        return interpret(self)
 
     # --- serialización ----------------------------------------------------
     def to_dict(self, include_xml: bool = False) -> dict:
@@ -246,6 +290,14 @@ class EvtxEvent:
             "category": self.category.value,
             "severity": self.severity.name,
             "description": self.description,
+            "summary": self.summary,
+            "process_id": self.process_id,
+            "thread_id": self.thread_id,
+            "user_sid": self.user_sid,
+            "keywords": self.keywords,
+            "task": self.task,
+            "opcode": self.opcode,
+            "version": self.version,
         }
         if include_xml:
             data["raw_xml"] = self.raw_xml
@@ -264,6 +316,13 @@ class EvtxEvent:
             data=dict(data.get("data", {})),
             source_file=data.get("source_file", ""),
             raw_xml=data.get("raw_xml"),
+            process_id=_opt_int(data.get("process_id")),
+            thread_id=_opt_int(data.get("thread_id")),
+            user_sid=data.get("user_sid", ""),
+            keywords=data.get("keywords", ""),
+            task=int(data.get("task", 0) or 0),
+            opcode=int(data.get("opcode", 0) or 0),
+            version=int(data.get("version", 0) or 0),
         )
 
 

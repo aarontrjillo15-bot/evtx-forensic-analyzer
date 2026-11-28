@@ -1,0 +1,225 @@
+"""Interpretación forense de eventos individuales.
+
+Traduce cada ``EvtxEvent`` del catálogo a una frase legible para el
+investigador y ajusta su severidad según el contexto del propio evento:
+
+* Un 4732 es "Alto", pero si el grupo destino es *Administradores* pasa a
+  "Crítico" (escalada de privilegios, MITRE T1098).
+* Un 7045/4697 es "Alto", pero si el binario del servicio vive en una ruta
+  temporal, usa PowerShell/cmd o coincide con PsExec pasa a "Crítico".
+* Un 4672 de cuentas del sistema (SYSTEM, LOCAL SERVICE, DWM-1...) es ruido
+  operativo y baja a "Informativo".
+
+La correlación entre varios eventos (fuerza bruta, sesiones, etc.) no se hace
+aquí, sino en ``evtx_analyzer.analysis`` (Fases 2 y 3).
+"""
+
+from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING, Callable
+
+from .models import Severity, describe_failure_code
+
+if TYPE_CHECKING:  # pragma: no cover
+    from .models import EvtxEvent
+
+#: SIDs y nombres de grupos privilegiados (incluye nombres en español).
+PRIVILEGED_GROUP_SIDS = {
+    "S-1-5-32-544": "Administradores",
+    "S-1-5-32-548": "Account Operators",
+    "S-1-5-32-549": "Server Operators",
+    "S-1-5-32-551": "Backup Operators",
+    "S-1-5-32-555": "Remote Desktop Users",
+    "S-1-5-32-580": "Remote Management Users",
+}
+PRIVILEGED_GROUP_RID_SUFFIXES = {"-512": "Domain Admins", "-518": "Schema Admins",
+                                 "-519": "Enterprise Admins"}
+PRIVILEGED_GROUP_NAMES = {
+    "administrators", "administradores", "domain admins", "admins. del dominio",
+    "enterprise admins", "administradores de empresas", "schema admins",
+    "remote desktop users", "usuarios de escritorio remoto", "backup operators",
+    "account operators", "server operators", "remote management users",
+}
+
+#: Indicadores de servicios maliciosos (persistencia, ejecución remota).
+SUSPICIOUS_SERVICE_PATTERNS = [
+    re.compile(p, re.IGNORECASE) for p in (
+        r"\\(temp|tmp|appdata|users\\public|programdata|perflogs)\\",
+        r"powershell|pwsh|cmd(\.exe)?\s*/c|wscript|cscript|mshta|rundll32|regsvr32",
+        r"psexe(c|svc)|paexec|remcom|csexec",
+        r"-enc(odedcommand)?\s|frombase64string|iex\s*\(|downloadstring",
+        r"\\\\[^\\]+\\(admin|c|ipc)\$",
+        r"%comspec%",
+    )
+]
+
+#: Cuentas de sistema cuya actividad es ruido operativo.
+_SYSTEM_ACCOUNT_RE = re.compile(
+    r"^(system|local service|network service|servicio local|servicio de red|"
+    r"localsystem|anonymous logon|dwm-\d+|umfd-\d+|.*\$)$", re.IGNORECASE)
+
+
+def is_system_account(user: str) -> bool:
+    name = user.split("\\")[-1].strip()
+    return bool(name) and bool(_SYSTEM_ACCOUNT_RE.match(name))
+
+
+def is_privileged_group(name: str = "", sid: str = "") -> bool:
+    sid = (sid or "").upper()
+    if sid in PRIVILEGED_GROUP_SIDS:
+        return True
+    if sid.startswith("S-1-5-21-") and any(sid.endswith(s) for s in PRIVILEGED_GROUP_RID_SUFFIXES):
+        return True
+    return (name or "").strip().lower() in PRIVILEGED_GROUP_NAMES
+
+
+def is_suspicious_service(path: str) -> bool:
+    return any(p.search(path or "") for p in SUSPICIOUS_SERVICE_PATTERNS)
+
+
+def member_account(ev: "EvtxEvent") -> str:
+    """Cuenta añadida a un grupo (4728/4732): CN del DN o, si falta, el SID."""
+    dn = ev.get_field("MemberName")
+    if dn and dn != "-":
+        m = re.match(r"CN=([^,]+)", dn, re.IGNORECASE)
+        return m.group(1) if m else dn
+    return ev.get_field("MemberSid")
+
+
+def service_path(ev: "EvtxEvent") -> str:
+    return ev.get_field("ImagePath") or ev.get_field("ServiceFileName")
+
+
+def _user(ev: "EvtxEvent", prefix: str = "Target") -> str:
+    name = ev.get_field(f"{prefix}UserName")
+    if not name or name == "-":
+        return ""
+    domain = ev.get_field(f"{prefix}DomainName")
+    return f"{domain}\\{name}" if domain and domain != "-" else name
+
+
+def _actor(ev: "EvtxEvent") -> str:
+    return _user(ev, "Subject") or ev.user_sid or "desconocido"
+
+
+def _origin(ev: "EvtxEvent") -> str:
+    parts = []
+    if ev.source_ip:
+        port = ev.get_field("IpPort")
+        parts.append(ev.source_ip + (f":{port}" if port and port not in ("0", "-") else ""))
+    if ev.workstation:
+        parts.append(f"equipo {ev.workstation}")
+    return f" desde {' / '.join(parts)}" if parts else ""
+
+
+def _logon(ev: "EvtxEvent") -> str:
+    lt = ev.logon_type
+    return f" [tipo {lt.value}: {lt.description}]" if lt is not None else ""
+
+
+# --- plantillas por Event ID ---------------------------------------------------
+
+def _i4624(ev):
+    auth = ev.get_field("AuthenticationPackageName")
+    extra = f", autenticación {auth}" if auth and auth != "-" else ""
+    return f"Inicio de sesión exitoso de {_user(ev) or 'cuenta desconocida'}{_logon(ev)}{_origin(ev)}{extra}."
+
+
+def _i4625(ev):
+    code = ev.get_field("SubStatus")
+    if not code or code.lower() == "0x0":
+        code = ev.get_field("Status")
+    reason = describe_failure_code(code)
+    return (f"Inicio de sesión FALLIDO para {_user(ev) or 'cuenta desconocida'}{_logon(ev)}"
+            f"{_origin(ev)}. Motivo: {reason or 'no indicado'}"
+            f"{f' ({code})' if code else ''}.")
+
+
+def _i4634(ev):
+    return f"Cierre de sesión de {_user(ev) or 'cuenta desconocida'}{_logon(ev)} (LogonID {ev.get_field('TargetLogonId', '?')})."
+
+
+def _i4647(ev):
+    return f"{_user(ev) or 'El usuario'} cerró su sesión voluntariamente (LogonID {ev.get_field('TargetLogonId', '?')})."
+
+
+def _i4672(ev):
+    privs = " ".join(ev.get_field("PrivilegeList").split())
+    return f"Sesión de {_actor(ev)} recibió privilegios especiales: {privs or 'no detallados'}."
+
+
+def _account(verb):
+    return lambda ev: f"{_actor(ev)} {verb} la cuenta {_user(ev) or ev.get_field('TargetSid') or '?'}."
+
+
+def _group(scope):
+    def fn(ev):
+        group = _user(ev) or ev.get_field("TargetSid")
+        flag = " (GRUPO PRIVILEGIADO)" if is_privileged_group(
+            ev.get_field("TargetUserName"), ev.get_field("TargetSid")) else ""
+        return f"{_actor(ev)} añadió a {member_account(ev) or '?'} al grupo {scope} {group}{flag}."
+    return fn
+
+
+def _i1102(ev):
+    return f"El registro de auditoría Security fue BORRADO por {_actor(ev)}."
+
+
+def _i104(ev):
+    channel = ev.get_field("Channel") or "System"
+    return f"El registro {channel} fue BORRADO por {_actor(ev)}."
+
+
+def _service(ev):
+    name = ev.get_field("ServiceName") or "?"
+    path = service_path(ev)
+    account = ev.get_field("AccountName") or ev.get_field("ServiceAccount")
+    flag = " SOSPECHOSO" if is_suspicious_service(path) else ""
+    by = f" por {_actor(ev)}" if ev.event_id == 4697 else ""
+    acc = f", cuenta {account}" if account else ""
+    return f"Servicio{flag} '{name}' instalado{by}: {path or 'ruta no registrada'}{acc}."
+
+
+_TEMPLATES: dict[int, Callable[["EvtxEvent"], str]] = {
+    4624: _i4624, 4625: _i4625, 4634: _i4634, 4647: _i4647, 4672: _i4672,
+    4720: _account("creó"), 4722: _account("habilitó"),
+    4724: _account("restableció la contraseña de"), 4726: _account("eliminó"),
+    4728: _group("global"), 4732: _group("local"),
+    1102: _i1102, 104: _i104, 4697: _service, 7045: _service,
+}
+
+
+def interpret(ev: "EvtxEvent") -> str:
+    """Frase interpretativa del evento (o descripción genérica si no está catalogado)."""
+    fn = _TEMPLATES.get(ev.event_id) if ev.definition else None
+    if fn is None:
+        return f"{ev.description} ({ev.provider or 'proveedor desconocido'})."
+    try:
+        return fn(ev)
+    except Exception:  # un campo malformado nunca debe romper el análisis
+        return ev.description
+
+
+def assess_severity(ev: "EvtxEvent") -> Severity:
+    """Severidad contextual del evento."""
+    base = ev.base_severity
+    eid = ev.event_id
+    if ev.definition is None:
+        return base
+    if eid in (4728, 4732) and is_privileged_group(ev.get_field("TargetUserName"),
+                                                   ev.get_field("TargetSid")):
+        return Severity.CRITICAL
+    if eid in (4697, 7045) and is_suspicious_service(service_path(ev)):
+        return Severity.CRITICAL
+    if eid == 4672 and is_system_account(ev.get_field("SubjectUserName")):
+        return Severity.INFO
+    if eid == 4624:
+        lt = ev.logon_type
+        if lt is not None and lt.value == 8:
+            return Severity.MEDIUM
+        if lt is not None and lt.value == 10:
+            return Severity.LOW
+    if eid == 4625 and ev.get_field("SubStatus").lower() == "0xc0000234":
+        return Severity.HIGH
+    return base

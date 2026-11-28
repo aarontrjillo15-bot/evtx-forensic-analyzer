@@ -19,7 +19,7 @@ def test_failed_logon_interpretation():
     assert ev.target_user == "WS01\\admin"
     assert ev.source_ip == "10.0.0.66"
     assert "Contraseña incorrecta" in ev.failure_reason
-    assert "origen=10.0.0.66" in ev.summary
+    assert "10.0.0.66" in ev.summary and "Contraseña incorrecta" in ev.summary
 
 
 def test_rdp_logon():
