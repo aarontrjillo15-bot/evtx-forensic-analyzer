@@ -80,3 +80,32 @@ def test_settings_ignore_invalid_file(tmp_path, monkeypatch):
     prefs.write_text("{no es json", encoding="utf-8")
     monkeypatch.setenv("EVTX_ANALYZER_SETTINGS", str(prefs))
     assert settings.load() == {"appearance": "dark"}
+
+
+def test_report_button_requires_analysis(app):
+    assert app.report_btn.cget("state") == "disabled"
+    app.open_report_dialog()  # sin análisis: aviso, sin excepción
+    app.update()
+    assert not hasattr(app, "report_dialog")
+
+
+def test_report_dialog_after_analysis(tmp_path):
+    from pathlib import Path
+    ctl = AppController(tmp_path / "cases")
+    ctl.create_case({"case_number": "CASO-2026-0300", "case_name": "GUI informe",
+                     "investigator": "Perito", "analysis_date": "2026-11-28"})
+    ctl.add_evidence(str(Path(__file__).parent / "fixtures" / "sample_system.evtx"))
+    ctl.analyze()
+    a = EvtxApp(ctl, appearance="dark")
+    try:
+        a._on_model_change("result")
+        a.update()
+        assert a.report_btn.cget("state") == "normal"
+        a.open_report_dialog()
+        a.update()
+        dlg = a.report_dialog
+        assert dlg.selected_formats() == ["html", "pdf"]
+        assert dlg.basename.get().startswith("Informe_CASO-2026-0300")
+        dlg.destroy()
+    finally:
+        a.destroy()
