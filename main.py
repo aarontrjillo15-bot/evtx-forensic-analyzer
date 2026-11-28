@@ -3,14 +3,7 @@
 Sin argumentos abre la interfaz gráfica. Los subcomandos permiten usar la
 herramienta desde la consola (automatización, servidores sin escritorio).
 
-Uso:
-    python main.py                       # interfaz gráfica
-    python main.py gui --cases-dir D:\\casos
-    python main.py nuevo-caso --numero CASO-2026-0001 --nombre "..." --investigador "..."
-    python main.py registrar --numero CASO-2026-0001 ruta/Security.evtx
-    python main.py analizar  --numero CASO-2026-0001 EV-XXXXXXXX
-    python main.py verificar --numero CASO-2026-0001 EV-XXXXXXXX
-    python main.py informe   --numero CASO-2026-0001 --formatos html,pdf,json,csv
+Uso: ver ``EXAMPLES`` o ``python main.py --help``.
 """
 
 from __future__ import annotations
@@ -22,11 +15,29 @@ from evtx_analyzer import __app_name__, __version__
 from evtx_analyzer.core.case_manager import CaseManager
 
 
+EXAMPLES = r"""
+ejemplos:
+  python main.py                                   abre la interfaz gráfica
+  python main.py nuevo-caso --nombre "Intrusión RDP" --investigador "Nombre Apellido"
+  python main.py registrar --numero CASO-2026-0001 C:\evidencias\Security.evtx
+  python main.py analizar  --numero CASO-2026-0001            (todas las evidencias)
+  python main.py analizar  --numero CASO-2026-0001 EV-XXXXXXXX
+  python main.py verificar --numero CASO-2026-0001 EV-XXXXXXXX
+  python main.py informe   --numero CASO-2026-0001 --formatos html,pdf,json,csv
+
+códigos de salida: 0 correcto · 1 error · 2 la evidencia no supera la verificación de integridad
+"""
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="evtx-analyzer",
-                                     description=f"{__app_name__} v{__version__}")
-    parser.add_argument("--cases-dir", default="cases")
-    sub = parser.add_subparsers(dest="cmd")
+    parser = argparse.ArgumentParser(
+        prog="evtx-analyzer", epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter,
+        description=f"{__app_name__} v{__version__}: análisis forense de registros .evtx "
+                    "(ISO/IEC 27037 · NIST SP 800-86). Sin subcomando abre la interfaz gráfica.")
+    parser.add_argument("--version", action="version", version=f"{__app_name__} {__version__}")
+    parser.add_argument("--cases-dir", default="cases",
+                        help="carpeta donde se guardan los casos (por defecto: ./cases)")
+    sub = parser.add_subparsers(dest="cmd", metavar="subcomando")
     sub.add_parser("gui", help="Abrir la interfaz gráfica (por defecto)")
 
     p = sub.add_parser("nuevo-caso", help="Etapa 1: registrar un caso")
@@ -40,9 +51,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--numero", required=True)
     p.add_argument("archivo")
 
-    p = sub.add_parser("analizar", help="Etapas 4 y 5: parsing, timeline, sesiones y hallazgos")
+    p = sub.add_parser("analizar", help="Etapas 4 y 5: parsing, timeline, sesiones y hallazgos "
+                                        "(ejecución desatendida)")
     p.add_argument("--numero", required=True)
-    p.add_argument("evidencia_id")
+    p.add_argument("evidencia_id", nargs="?",
+                   help="evidencia a analizar; si se omite se analizan todas las del caso")
     p.add_argument("--todos", action="store_true",
                    help="incluir eventos fuera del catálogo forense en la timeline")
 
@@ -58,6 +71,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--nombre", default="", help="nombre base de los archivos")
 
     args = parser.parse_args(argv)
+    try:
+        return _dispatch(args)
+    except KeyboardInterrupt:
+        print("\nOperación cancelada por el usuario.", file=sys.stderr)
+        return 1
+    except (ValueError, OSError, KeyError, RuntimeError) as exc:
+        # Errores esperables (caso inexistente, archivo no EVTX, datos inválidos): sin traceback.
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+
+def _dispatch(args) -> int:
     if args.cmd in (None, "gui"):
         return _launch_gui(args.cases_dir)
     manager = CaseManager(args.cases_dir)
@@ -77,6 +102,8 @@ def main(argv: list[str] | None = None) -> int:
                   f"registros~{item.header.estimated_records}, dirty={item.header.is_dirty}")
         print(f"  MD5    {pre.md5}\n  SHA-1  {pre.sha1}\n  SHA-256 {pre.sha256}")
     elif args.cmd == "analizar":
+        if args.evidencia_id is None:
+            return _analyze_case(args)
         return _analyze(manager, args)
     elif args.cmd == "informe":
         return _report(args)
@@ -143,6 +170,28 @@ def _analyze(manager: CaseManager, args) -> int:
     print(f"Timeline CSV: {csv_path}\nResultado JSON: {json_path}")
     print(integrity.verdict)
     return 0 if integrity.is_intact else 2
+
+
+def _analyze_case(args) -> int:
+    """Análisis desatendido de todas las evidencias del caso (mismo flujo que la GUI)."""
+    from evtx_analyzer.gui.controller import AppController
+
+    ctl = AppController(args.cases_dir)
+    case = ctl.open_case(args.numero)
+    print(f"Analizando {len(case.evidence)} evidencia(s) del caso {case.case_number}...")
+    result = ctl.analyze()
+    s = result.summary
+    print(f"Registros: {s.total_events} ({s.relevant_events} de interés forense) | "
+          f"periodo {s.start} -> {s.end}")
+    print(f"Hallazgos ({len(result.findings)}):")
+    for f in result.findings:
+        print(f"  [{f.severity.label:<11}] {f.rule_id} {f.title}")
+    print(f"Riesgo global: {s.risk_verdict}")
+    intact = all(r.is_intact for r in ctl.integrity.values())
+    for item in case.evidence:
+        print(f"  {item.evidence_id} {item.file_name}: {ctl.integrity[item.evidence_id].verdict}")
+    print(f"Exportaciones: {ctl.manager.exports_dir(case)}")
+    return 0 if intact else 2
 
 
 def _report(args) -> int:

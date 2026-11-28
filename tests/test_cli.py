@@ -1,0 +1,53 @@
+"""Punto de entrada de consola: ayuda, flujo desatendido completo y errores sin traceback."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+import main as cli
+
+FIX = Path(__file__).parent / "fixtures"
+
+
+def test_help_and_version(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["--help"])
+    assert exc.value.code == 0
+    out = capsys.readouterr().out
+    for cmd in ("nuevo-caso", "registrar", "analizar", "verificar", "informe"):
+        assert cmd in out
+    with pytest.raises(SystemExit):
+        cli.main(["--version"])
+    assert "EVTX Forensic Analyzer" in capsys.readouterr().out
+
+
+def test_unattended_flow_analyze_and_report(tmp_path, capsys):
+    cases = str(tmp_path / "cases")
+    assert cli.main(["--cases-dir", cases, "nuevo-caso", "--numero", "CASO-2026-0501",
+                     "--nombre", "CLI", "--investigador", "Perito"]) == 0
+    assert cli.main(["--cases-dir", cases, "registrar", "--numero", "CASO-2026-0501",
+                     str(FIX / "sample_system.evtx")]) == 0
+    assert cli.main(["--cases-dir", cases, "analizar", "--numero", "CASO-2026-0501"]) == 0
+    out = capsys.readouterr().out
+    assert "PsExec" in out and "ÍNTEGRA" in out
+    out_dir = tmp_path / "informes"
+    assert cli.main(["--cases-dir", cases, "informe", "--numero", "CASO-2026-0501",
+                     "--formatos", "json,html", "--salida", str(out_dir),
+                     "--nombre", "inf"]) == 0
+    data = json.loads((out_dir / "inf.json").read_text(encoding="utf-8"))
+    assert data["meta"]["case_number"] == "CASO-2026-0501"
+    assert (out_dir / "inf.html").exists()
+
+
+def test_errors_are_reported_without_traceback(tmp_path, capsys):
+    cases = str(tmp_path / "cases")
+    assert cli.main(["--cases-dir", cases, "informe", "--numero", "CASO-2099-0001"]) == 1
+    assert "Error:" in capsys.readouterr().err
+    cli.main(["--cases-dir", cases, "nuevo-caso", "--numero", "CASO-2026-0502",
+              "--nombre", "x", "--investigador", "y"])
+    bogus = tmp_path / "no_evtx.evtx"
+    bogus.write_bytes(b"MZ" + bytes(200))
+    assert cli.main(["--cases-dir", cases, "registrar", "--numero", "CASO-2026-0502",
+                     str(bogus)]) == 1
+    assert "Firma inválida" in capsys.readouterr().err
