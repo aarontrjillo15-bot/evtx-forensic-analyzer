@@ -1,0 +1,309 @@
+"""Modelo de datos de eventos EVTX y hallazgos.
+
+``EvtxEvent`` es la representación normalizada e independiente del parser de un
+registro de Windows Event Log. El parser (Fase 2) convierte cada registro XML
+de python-evtx en un ``EvtxEvent``; los detectores (Fase 3) y el informe
+(Fase 5) solo trabajan con este modelo, nunca con XML crudo.
+
+``Finding`` representa un hallazgo forense: una o varias evidencias correlacionadas
+que el investigador debe revisar (p. ej. fuerza bruta, borrado de logs).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import Enum, IntEnum
+from typing import Any, Optional
+
+from .timeutils import from_iso, to_iso
+
+
+class Severity(IntEnum):
+    """Severidad del evento o hallazgo (ordenable: CRITICAL > HIGH > ...)."""
+
+    INFO = 0
+    LOW = 1
+    MEDIUM = 2
+    HIGH = 3
+    CRITICAL = 4
+
+    @property
+    def label(self) -> str:
+        return {0: "Informativo", 1: "Bajo", 2: "Medio", 3: "Alto", 4: "Crítico"}[self.value]
+
+
+class EventCategory(str, Enum):
+    """Categorías forenses usadas para agrupar eventos en el informe."""
+
+    AUTHENTICATION = "Autenticación"
+    SESSION = "Sesión"
+    PRIVILEGE = "Privilegios"
+    ACCOUNT_MANAGEMENT = "Gestión de cuentas"
+    GROUP_MANAGEMENT = "Gestión de grupos"
+    ANTI_FORENSICS = "Antiforense"
+    PERSISTENCE = "Persistencia / Servicios"
+    SYSTEM = "Sistema"
+    OTHER = "Otros"
+
+
+class LogonType(IntEnum):
+    """Tipos de inicio de sesión de Windows (campo LogonType de 4624/4625)."""
+
+    SYSTEM = 0
+    INTERACTIVE = 2
+    NETWORK = 3
+    BATCH = 4
+    SERVICE = 5
+    UNLOCK = 7
+    NETWORK_CLEARTEXT = 8
+    NEW_CREDENTIALS = 9
+    REMOTE_INTERACTIVE = 10
+    CACHED_INTERACTIVE = 11
+    CACHED_REMOTE_INTERACTIVE = 12
+    CACHED_UNLOCK = 13
+
+    @property
+    def description(self) -> str:
+        return _LOGON_DESC.get(self.value, "Desconocido")
+
+    @classmethod
+    def parse(cls, value: Any) -> Optional["LogonType"]:
+        try:
+            return cls(int(str(value).strip()))
+        except (TypeError, ValueError):
+            return None
+
+
+_LOGON_DESC = {
+    0: "Sistema",
+    2: "Interactivo (consola local)",
+    3: "Red (SMB, recursos compartidos)",
+    4: "Por lotes (tareas programadas)",
+    5: "Servicio",
+    7: "Desbloqueo de estación",
+    8: "Red con credenciales en texto claro",
+    9: "Nuevas credenciales (RunAs /netonly)",
+    10: "Remoto interactivo (RDP)",
+    11: "Interactivo con credenciales en caché",
+    12: "Remoto interactivo en caché",
+    13: "Desbloqueo en caché",
+}
+
+#: Códigos Status/SubStatus de 4625 (NTSTATUS) con interpretación forense.
+LOGON_FAILURE_CODES: dict[str, str] = {
+    "0xc0000064": "El usuario no existe",
+    "0xc000006a": "Contraseña incorrecta para un usuario válido",
+    "0xc000006d": "Credenciales incorrectas (usuario o contraseña)",
+    "0xc000006e": "Restricción de cuenta",
+    "0xc000006f": "Inicio de sesión fuera del horario permitido",
+    "0xc0000070": "Estación de trabajo no autorizada",
+    "0xc0000071": "Contraseña expirada",
+    "0xc0000072": "Cuenta deshabilitada",
+    "0xc000015b": "Tipo de inicio de sesión no concedido",
+    "0xc0000193": "Cuenta expirada",
+    "0xc0000224": "El usuario debe cambiar la contraseña",
+    "0xc0000234": "Cuenta bloqueada",
+    "0xc0000413": "Fallo de autenticación por firewall de autenticación",
+}
+
+
+def describe_failure_code(code: Optional[str]) -> str:
+    if not code:
+        return ""
+    return LOGON_FAILURE_CODES.get(code.strip().lower(), f"Código no catalogado ({code})")
+
+
+# Nombres de campo de EventData usados para normalizar usuario, origen, etc.
+_USER_FIELDS = ("TargetUserName", "SubjectUserName", "AccountName", "param1")
+_IP_FIELDS = ("IpAddress", "SourceAddress", "ClientAddress")
+_EMPTY_VALUES = {"", "-", "::1", "127.0.0.1", "0.0.0.0"}
+
+
+@dataclass
+class EvtxEvent:
+    """Registro de evento normalizado.
+
+    Attributes:
+        record_id: EventRecordID (único dentro del archivo).
+        event_id: identificador del evento (4624, 1102...).
+        timestamp: TimeCreated/@SystemTime en UTC.
+        channel: canal de origen (Security, System...).
+        provider: proveedor (Microsoft-Windows-Security-Auditing...).
+        computer: nombre del equipo que generó el evento.
+        level: nivel de Windows (0=LogAlways, 1=Crítico, 2=Error, 3=Advertencia, 4=Info).
+        data: pares nombre/valor de EventData/UserData.
+        source_file: archivo .evtx de procedencia (trazabilidad).
+        raw_xml: XML original, opcional (anexos del informe).
+    """
+
+    record_id: int
+    event_id: int
+    timestamp: datetime
+    channel: str = ""
+    provider: str = ""
+    computer: str = ""
+    level: int = 4
+    data: dict[str, str] = field(default_factory=dict)
+    source_file: str = ""
+    raw_xml: Optional[str] = None
+
+    # --- campos derivados -------------------------------------------------
+    def get_field(self, name: str, default: str = "") -> str:
+        value = self.data.get(name)
+        return default if value is None else str(value)
+
+    @property
+    def definition(self):
+        from .event_catalog import get_definition
+        return get_definition(self.event_id, self.channel, self.provider)
+
+    @property
+    def category(self) -> EventCategory:
+        d = self.definition
+        return d.category if d else EventCategory.OTHER
+
+    @property
+    def severity(self) -> Severity:
+        d = self.definition
+        return d.severity if d else Severity.INFO
+
+    @property
+    def description(self) -> str:
+        d = self.definition
+        return d.name if d else f"Evento {self.event_id}"
+
+    @property
+    def is_relevant(self) -> bool:
+        """Pertenece al catálogo de eventos de interés forense."""
+        return self.definition is not None
+
+    @property
+    def target_user(self) -> str:
+        for name in _USER_FIELDS:
+            value = self.get_field(name)
+            if value and value not in _EMPTY_VALUES:
+                domain = self.get_field("TargetDomainName") if name == "TargetUserName" else ""
+                return f"{domain}\\{value}" if domain and domain != "-" else value
+        return ""
+
+    @property
+    def subject_user(self) -> str:
+        user = self.get_field("SubjectUserName")
+        return "" if user in _EMPTY_VALUES else user
+
+    @property
+    def source_ip(self) -> str:
+        for name in _IP_FIELDS:
+            value = self.get_field(name)
+            if value and value not in _EMPTY_VALUES:
+                return value
+        return ""
+
+    @property
+    def workstation(self) -> str:
+        value = self.get_field("WorkstationName")
+        return "" if value in _EMPTY_VALUES else value
+
+    @property
+    def logon_type(self) -> Optional[LogonType]:
+        return LogonType.parse(self.data.get("LogonType"))
+
+    @property
+    def failure_reason(self) -> str:
+        """Interpretación de SubStatus (o Status) en eventos 4625."""
+        code = self.get_field("SubStatus")
+        if not code or code.lower() == "0x0":
+            code = self.get_field("Status")
+        return describe_failure_code(code)
+
+    @property
+    def summary(self) -> str:
+        """Línea legible para tablas y línea de tiempo."""
+        parts = [self.description]
+        if self.target_user:
+            parts.append(f"usuario={self.target_user}")
+        if self.logon_type is not None:
+            parts.append(f"tipo={self.logon_type.value} ({self.logon_type.description})")
+        if self.source_ip:
+            parts.append(f"origen={self.source_ip}")
+        if self.event_id == 4625 and self.failure_reason:
+            parts.append(f"motivo={self.failure_reason}")
+        return " | ".join(parts)
+
+    # --- serialización ----------------------------------------------------
+    def to_dict(self, include_xml: bool = False) -> dict:
+        data = {
+            "record_id": self.record_id,
+            "event_id": self.event_id,
+            "timestamp": to_iso(self.timestamp),
+            "channel": self.channel,
+            "provider": self.provider,
+            "computer": self.computer,
+            "level": self.level,
+            "data": dict(self.data),
+            "source_file": self.source_file,
+            "category": self.category.value,
+            "severity": self.severity.name,
+            "description": self.description,
+        }
+        if include_xml:
+            data["raw_xml"] = self.raw_xml
+        return data
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "EvtxEvent":
+        return cls(
+            record_id=int(data["record_id"]),
+            event_id=int(data["event_id"]),
+            timestamp=from_iso(data["timestamp"]),
+            channel=data.get("channel", ""),
+            provider=data.get("provider", ""),
+            computer=data.get("computer", ""),
+            level=int(data.get("level", 4)),
+            data=dict(data.get("data", {})),
+            source_file=data.get("source_file", ""),
+            raw_xml=data.get("raw_xml"),
+        )
+
+
+@dataclass
+class Finding:
+    """Hallazgo forense resultante de correlacionar uno o más eventos."""
+
+    rule_id: str
+    title: str
+    description: str
+    severity: Severity
+    category: EventCategory
+    first_seen: datetime
+    last_seen: datetime
+    record_ids: list[int] = field(default_factory=list)
+    affected_users: list[str] = field(default_factory=list)
+    source_ips: list[str] = field(default_factory=list)
+    mitre_attack: str = ""          # p. ej. "T1110 - Brute Force"
+    recommendation: str = ""
+    extra: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def event_count(self) -> int:
+        return len(self.record_ids)
+
+    def to_dict(self) -> dict:
+        return {
+            "rule_id": self.rule_id,
+            "title": self.title,
+            "description": self.description,
+            "severity": self.severity.name,
+            "severity_label": self.severity.label,
+            "category": self.category.value,
+            "first_seen": to_iso(self.first_seen),
+            "last_seen": to_iso(self.last_seen),
+            "record_ids": list(self.record_ids),
+            "event_count": self.event_count,
+            "affected_users": list(self.affected_users),
+            "source_ips": list(self.source_ips),
+            "mitre_attack": self.mitre_attack,
+            "recommendation": self.recommendation,
+            "extra": dict(self.extra),
+        }
