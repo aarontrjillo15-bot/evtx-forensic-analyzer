@@ -1,7 +1,9 @@
-"""Etapa 6: modelo del informe pericial.
+"""Modelo del informe pericial (estructura UNE 197010).
 
-``build_report`` reúne el caso (Etapas 1-3) y el resultado del análisis
-(Etapas 4-5) en un diccionario serializable con las 10 secciones periciales.
+``build_report`` reúne el caso, la cadena de custodia, la verificación
+criptográfica y el resultado del análisis en un diccionario serializable con
+las 11 secciones del informe, más la portada judicial (destinatario,
+acreditación y juramento del perito) y la fórmula pericial de cierre.
 Los exportadores (HTML, PDF, JSON y CSV) solo dan formato a este modelo, de
 modo que todos los formatos cuentan exactamente lo mismo.
 """
@@ -11,7 +13,8 @@ from __future__ import annotations
 import platform
 import sys
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from dataclasses import asdict, dataclass, field, fields
+from datetime import datetime, timedelta, timezone
 from importlib import metadata
 from typing import Any, Iterable, Optional
 
@@ -21,22 +24,24 @@ from ..core.case_manager import Case
 from ..core.hash_verifier import compare_records
 from ..core.models import EventCategory, EvtxEvent, Finding, LogonType, Severity
 
-REPORT_TITLE = "Informe Pericial Forense de Registros de Eventos de Windows"
+REPORT_TITLE = "Informe Pericial en Informática Forense"
+REPORT_SUBJECT = "Análisis de registros de eventos de Windows (.evtx)"
 TOOL_NAME = "EVTX Forensic Analyzer"
 STANDARDS = ("ISO/IEC 27037:2012", "NIST SP 800-86")
 
-#: (clave, número, título) de las 10 secciones obligatorias.
+#: (clave, número, título) de las 11 secciones (UNE 197010).
 SECTIONS: tuple[tuple[str, int, str], ...] = (
-    ("case", 1, "Datos del caso y cadena de custodia"),
-    ("evidence", 2, "Identificación y registro de evidencias"),
-    ("integrity", 3, "Verificación de integridad criptográfica"),
-    ("environment", 4, "Entorno de análisis y herramientas"),
-    ("executive", 5, "Resumen ejecutivo y dictamen de riesgo"),
-    ("authentication", 6, "Análisis de autenticación y cuentas"),
-    ("findings", 7, "Matriz de hallazgos y correlación MITRE ATT&CK"),
-    ("timeline", 8, "Línea de tiempo forense detallada"),
-    ("antiforensics", 9, "Evaluación antiforense e integridad de los registros"),
-    ("conclusions", 10, "Conclusiones y recomendaciones periciales"),
+    ("executive", 1, "Resumen ejecutivo"),
+    ("object", 2, "Objeto del peritaje y proposiciones de la prueba"),
+    ("scope", 3, "Alcance y limitaciones"),
+    ("background", 4, "Antecedentes del caso"),
+    ("sources", 5, "Fuentes de información y cadena de custodia"),
+    ("methodology", 6, "Metodología y entorno técnico"),
+    ("analysis", 7, "Análisis forense detallado y hallazgos"),
+    ("timeline", 8, "Línea de tiempo forense"),
+    ("conclusions", 9, "Conclusiones periciales"),
+    ("recommendations", 10, "Recomendaciones de seguridad y mitigación"),
+    ("annexes", 11, "Anexos y glosario técnico"),
 )
 
 ALGORITHMS = ("md5", "sha1", "sha256")
@@ -62,18 +67,18 @@ LIBRARIES = (
 )
 
 METHODOLOGY = (
-    ("Recolección", "Etapas 1-3",
+    ("Recolección", "Gestión de casos, identificación y hash PRE",
      "Registro del caso, identificación de cada archivo .evtx (cabecera, versión, banderas) y "
      "cálculo de hashes MD5, SHA-1 y SHA-256 antes de cualquier procesamiento (procesos de "
      "identificación, adquisición y preservación de ISO/IEC 27037). La evidencia se abre "
      "siempre en modo de solo lectura."),
-    ("Examen", "Etapa 4",
+    ("Examen", "Parser en streaming",
      "Lectura completa de los registros con python-evtx, normalización de campos y unificación "
      "en una línea de tiempo UTC. Los errores de lectura se contabilizan y se reportan."),
-    ("Análisis", "Etapa 5",
+    ("Análisis", "Motor de correlación",
      "Clasificación con el catálogo de Event IDs, resolución de SID, reconstrucción de sesiones "
      "y ejecución de detectores heurísticos correlacionados con MITRE ATT&CK."),
-    ("Reporte", "Etapa 6",
+    ("Reporte", "Hash POST y generador de informes",
      "Verificación de hashes POST-análisis y emisión de este informe, cuyo resultado queda "
      "registrado en la cadena de custodia con el SHA-256 de cada archivo generado."),
 )
@@ -420,17 +425,6 @@ def parse_mitre(text: str) -> list[dict]:
     return out
 
 
-def _s8_timeline(result: AnalysisResult, min_severity: Severity, limit: int) -> dict:
-    selected = [e for e in result.timeline if e.is_relevant and e.severity >= min_severity]
-    return {
-        "min_severity": min_severity.label,
-        "total": len(selected),
-        "shown": min(len(selected), limit),
-        "truncated": len(selected) > limit,
-        "events": [event_row(e, result.resolver) for e in selected[:limit]],
-    }
-
-
 def _s9_antiforensics(case: Case, result: AnalysisResult) -> dict:
     tampering = [event_row(e, result.resolver) | {"meaning": LOG_TAMPERING_EVENTS[e.event_id]}
                  for e in result.timeline if e.event_id in LOG_TAMPERING_EVENTS]
@@ -492,49 +486,33 @@ _BASE_RECOMMENDATIONS = {
     "isolate": ("Inmediata", "Aislar de la red los equipos afectados ({hosts}) manteniéndolos "
                 "encendidos si se prevé adquisición de memoria volátil."),
     "credentials": ("Inmediata", "Restablecer las credenciales de las cuentas involucradas "
-                    "({users}) y revocar sesiones y tickets Kerberos activos."),
-    "preserve": ("Legal", "Conservar las evidencias originales en medio de solo lectura, con los "
-                 "hashes SHA-256 documentados en la Sección 3, y mantener actualizada la cadena "
-                 "de custodia ante cualquier acceso posterior (ISO/IEC 27037)."),
+                    "({users}), deshabilitar las que no tengan justificación y revocar sesiones "
+                    "activas."),
+    "preserve": ("Preservación", "Conservar las evidencias originales en medio de solo lectura, "
+                 "con los hashes SHA-256 documentados en la Sección 5, y mantener actualizada la "
+                 "cadena de custodia ante cualquier acceso posterior (ISO/IEC 27037)."),
     "collect": ("Alta", "Ampliar la adquisición a registros complementarios (Sysmon, PowerShell, "
                 "TaskScheduler, controlador de dominio) y a la imagen de disco de los equipos "
                 "comprometidos para confirmar el alcance."),
-    "audit": ("Media", "Reforzar la política de auditoría (4688 con línea de comandos, 4698, "
+    "audit": ("Prevención", "Reforzar la política de auditoría (4688 con línea de comandos, 4698, "
               "4719) y reenviar los registros a un SIEM para impedir su borrado local."),
+    "least": ("Prevención", "Aplicar el principio de mínimo privilegio: revisar periódicamente los "
+              "miembros de los grupos administrativos y exigir aprobación para altas."),
     "review": ("Media", "Revisar con los responsables del sistema la legitimidad de la actividad "
                "señalada antes de cerrar el caso."),
 }
 
 
-def _s10_conclusions(case: Case, result: AnalysisResult, integrity: dict, anti: dict) -> dict:
+def _s10_recommendations(result: AnalysisResult) -> dict:
     s = result.summary
-    conclusions = []
-    if integrity["all_intact"]:
-        conclusions.append("La integridad de las evidencias se mantuvo durante todo el análisis: "
-                           "los hashes MD5, SHA-1 y SHA-256 PRE y POST coinciden.")
-    else:
-        conclusions.append("No pudo demostrarse la integridad de todas las evidencias; los "
-                           "resultados deben valorarse con esa reserva.")
-    by_cat: dict[str, list[Finding]] = defaultdict(list)
-    for f in result.findings:
-        if f.severity >= Severity.MEDIUM:
-            by_cat[f.category.value].append(f)
-    for cat, items in by_cat.items():
-        worst = max(items, key=lambda f: f.severity)
-        conclusions.append(f"{cat}: {len(items)} hallazgo(s), el más grave «{worst.title}» "
-                           f"({worst.severity.label}, {worst.mitre_attack or 'sin técnica MITRE'}).")
-    if anti["log_clears"]:
-        conclusions.append("Se constató el borrado de registros de eventos, lo que evidencia "
-                           "intención de ocultar actividad.")
-    conclusions.append(f"Dictamen global: {s.risk_verdict}")
-
     recs: list[dict] = []
     hosts = ", ".join(c for c, _ in s.computers.most_common(3)) or "equipos analizados"
     users = sorted({u for f in result.findings if f.severity >= Severity.HIGH
                     for u in f.affected_users})[:6]
-    keys = ["preserve"]
+    keys = ["preserve", "audit"]
     if s.max_severity >= Severity.HIGH:
-        keys = ["isolate"] + (["credentials"] if users else []) + ["preserve", "collect", "audit"]
+        keys = (["isolate"] + (["credentials"] if users else [])
+                + ["preserve", "collect", "audit", "least"])
     elif s.max_severity >= Severity.MEDIUM:
         keys = ["review", "preserve", "audit"]
     for k in keys:
@@ -548,30 +526,481 @@ def _s10_conclusions(case: Case, result: AnalysisResult, integrity: dict, anti: 
     for text, rules in seen.items():
         recs.append({"priority": "Específica", "action": text,
                      "rules": ", ".join(sorted(set(rules)))})
+    return {"items": recs}
+
+
+# ---------------------------------------------------------------------------
+# Encargo judicial (UNE 197010)
+# ---------------------------------------------------------------------------
+#: Proposiciones de la prueba que la herramienta puede responder de forma objetiva.
+PROPOSITIONS: dict[str, str] = {
+    "integrity": "¿Las evidencias digitales analizadas conservan su integridad desde su "
+                 "registro hasta la emisión del presente informe?",
+    "accounts": "¿Existen registros de creación, habilitación o modificación de cuentas de "
+                "usuario, o de su inclusión en grupos privilegiados? En caso afirmativo, "
+                "¿qué cuentas, en qué equipo y en qué fecha?",
+    "tools": "¿Se instalaron servicios o herramientas que permitan la ejecución remota de "
+             "comandos o el borrado seguro de información?",
+    "access": "¿Existen indicios de accesos no autorizados, como ataques de fuerza bruta, "
+              "accesos remotos o uso de credenciales explícitas?",
+    "tampering": "¿Se borraron o manipularon los registros de eventos analizados?",
+    "active_user": "¿Qué cuentas de usuario estaban activas o ejecutaron las acciones "
+                   "relevantes en el momento de los hechos?",
+}
+
+
+@dataclass
+class ReportOptions:
+    """Datos del encargo pericial que no forman parte del análisis técnico."""
+
+    authority: str = "Autoridad Judicial / Ministerio Público de la República de Panamá"
+    salutation: str = "E. S. D."
+    expediente: str = ""                 # por defecto, el número de caso
+    requester: str = ""                  # entidad solicitante; por defecto, la organización
+    matter: str = ""                     # asunto; por defecto, el nombre del caso
+    city: str = "Penonomé"
+    expert_id: str = ""                  # cédula del perito
+    expert_title: str = "Perito en Informática Forense"
+    expert_license: str = ""             # idoneidad / registro profesional
+    propositions: list[str] = field(default_factory=lambda: list(PROPOSITIONS))
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: Optional[dict]) -> "ReportOptions":
+        data = data or {}
+        known = {f.name for f in fields(cls)}
+        opts = cls(**{k: v for k, v in data.items() if k in known})
+        opts.propositions = [p for p in opts.propositions if p in PROPOSITIONS] or list(PROPOSITIONS)
+        return opts
+
+
+_MONTHS = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+           "septiembre", "octubre", "noviembre", "diciembre")
+
+
+def fmt_long_date(dt: datetime) -> str:
+    """'28 días del mes de noviembre de 2026' (fórmula forense)."""
+    day = "1 día" if dt.day == 1 else f"{dt.day} días"
+    return f"{day} del mes de {_MONTHS[dt.month - 1]} de {dt.year}"
+
+
+def fmt_short_date(dt: datetime) -> str:
+    return f"{dt.day} de {_MONTHS[dt.month - 1]} de {dt.year}"
+
+
+def fmt_local(dt: Optional[datetime], offset_hours: int) -> str:
+    if dt is None:
+        return "—"
+    tz = timezone(timedelta(hours=offset_hours))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    sign = "+" if offset_hours >= 0 else "-"
+    return dt.astimezone(tz).strftime("%Y-%m-%d %H:%M:%S") + f" (UTC{sign}{abs(offset_hours)})"
+
+
+def _judicial(case: Case, opts: ReportOptions, generated_at: datetime, offset: int) -> dict:
+    local = generated_at.astimezone(timezone(timedelta(hours=offset)))
+    expert = case.investigator
+    ident = ", ".join(x for x in (
+        f"con cédula de identidad personal n.º {opts.expert_id}" if opts.expert_id else "",
+        f"idoneidad profesional n.º {opts.expert_license}" if opts.expert_license else "",
+    ) if x)
+    org = f", adscrito a {case.organization}" if case.organization else ""
+    intro = (f"Yo, {expert}{', ' + ident if ident else ''}{org}, en mi condición de "
+             f"{opts.expert_title}, vengo ante usted con el respeto acostumbrado a presentar el "
+             "informe pericial correspondiente al encargo recibido dentro del proceso arriba "
+             "identificado.")
+    oath = ("Declaro bajo la gravedad del juramento que he actuado con imparcialidad y "
+            "objetividad, que no me une relación alguna con las partes que comprometa mi "
+            "independencia, y que he tenido y tendré en cuenta tanto lo que pueda favorecer como "
+            "lo que sea susceptible de perjudicar a cualquiera de ellas. Las conclusiones se "
+            "fundamentan exclusivamente en las evidencias digitales examinadas y en los métodos "
+            "técnicos aquí descritos.")
+    closing = (f"Esta es mi fiel y técnica Información Pericial, que someto al más ilustrado "
+               f"dictamen de la Autoridad Competente en {opts.city}, a los "
+               f"{fmt_long_date(local)}, y para que conste, firmo: {expert}, "
+               f"{opts.expert_title}.")
     return {
-        "conclusions": conclusions,
-        "recommendations": recs,
-        "signature": {"investigator": case.investigator,
-                      "organization": case.organization or "",
-                      "date": datetime.now(timezone.utc).strftime("%Y-%m-%d")},
+        "authority": opts.authority,
+        "salutation": opts.salutation,
+        "expediente": opts.expediente or case.case_number,
+        "requester": opts.requester or case.organization or "—",
+        "matter": opts.matter or case.case_name,
+        "city": opts.city,
+        "date_short": fmt_short_date(local),
+        "date_long": fmt_long_date(local),
+        "expert": {"name": expert, "id": opts.expert_id, "title": opts.expert_title,
+                   "license": opts.expert_license, "organization": case.organization},
+        "intro": intro,
+        "oath": oath,
+        "closing_formula": closing,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Secciones UNE 197010
+# ---------------------------------------------------------------------------
+def _s2_object(case: Case, opts: ReportOptions) -> dict:
+    return {
+        "purpose": ("El presente peritaje tiene por objeto examinar los registros de eventos de "
+                    f"Windows (.evtx) aportados en el caso «{case.case_name}» para determinar, "
+                    "con base técnica verificable, si contienen rastros de acceso no autorizado, "
+                    "manipulación de cuentas, instalación de herramientas de ejecución remota o "
+                    "acciones antiforenses, e identificar las cuentas y equipos involucrados."),
+        "propositions": [{"n": i, "key": k, "text": PROPOSITIONS[k]}
+                         for i, k in enumerate(opts.propositions, 1)],
+    }
+
+
+def _s3_scope(case: Case, result: AnalysisResult) -> dict:
+    s = result.summary
+    channels = sorted({c for item in case.evidence for c in item.channels}) or sorted(s.channels)
+    from ..core.event_catalog import EVENT_CATALOG
+    return {
+        "items": [
+            f"{len(case.evidence)} archivo(s) .evtx: "
+            + ", ".join(f"{e.file_name} ({e.evidence_id})" for e in case.evidence) + ".",
+            f"Canales: {', '.join(channels) or '—'}. Equipos: "
+            f"{', '.join(c for c, _ in s.computers.most_common()) or '—'}.",
+            f"Periodo cubierto por los registros: {fmt_dt(s.start)} a {fmt_dt(s.end)}.",
+            f"{fmt_int(s.total_events)} registros leídos en su totalidad; "
+            f"{fmt_int(s.relevant_events)} pertenecen al catálogo de {len(EVENT_CATALOG)} Event "
+            "IDs de interés forense (Anexo B).",
+        ],
+        "limitations": [
+            "El análisis se limita a los registros aportados; la actividad que el equipo no "
+            "auditó (según su política de auditoría) no puede detectarse.",
+            "No se analizaron memoria volátil, imágenes de disco ni registros de otras fuentes "
+            "(Sysmon, PowerShell, cortafuegos, controlador de dominio).",
+            "Las marcas de tiempo provienen del reloj del equipo de origen; se presentan en UTC "
+            "y en hora local de Panamá (UTC-5) sin corrección de deriva.",
+            "Las detecciones son heurísticas con umbrales documentados (Sección 6); su "
+            "valoración final corresponde a la Autoridad según las reglas de la sana crítica.",
+        ],
+    }
+
+
+def _s4_background(case: Case, result: AnalysisResult) -> dict:
+    systems = [{"evidence": e.file_name, "computer": e.source_computer or "—",
+                "os": e.source_os or "—", "first": fmt_dt(e.first_event),
+                "last": fmt_dt(e.last_event), "records": e.total_records} for e in case.evidence]
+    return {
+        "description": case.description or "Sin descripción registrada por el solicitante.",
+        "observations": case.observations,
+        "opened": fmt_dt(case.created_at),
+        "systems": systems,
+    }
+
+
+def _s5_sources(case: Case) -> dict:
+    custody = _s1_case(case)
+    return {
+        "evidence": _s2_evidence(case),
+        "acquisition": ("Las evidencias se recibieron como copias de los registros de eventos. "
+                        "Cada archivo se registró en la herramienta antes de cualquier "
+                        "procesamiento: se validó su cabecera EVTX, se calcularon los hashes "
+                        "MD5, SHA-1 y SHA-256 (PRE) y se abrió exclusivamente en modo de solo "
+                        "lectura. Al finalizar el análisis se recalcularon los hashes (POST)."),
+        "integrity": _s3_integrity(case),
+        "custody": custody,
+    }
+
+
+def _s6_methodology(result: AnalysisResult) -> dict:
+    env = _s4_environment(result)
+    env["methods"] = [
+        {"name": "Método deductivo",
+         "text": "Parte de las técnicas de ataque conocidas (MITRE ATT&CK) y de reglas generales "
+                 "para buscar sus manifestaciones concretas en los registros."},
+        {"name": "Método analítico",
+         "text": "Descompone cada archivo en sus registros individuales, normaliza sus campos y "
+                 "los examina por separado y en su secuencia temporal."},
+        {"name": "Método comparativo",
+         "text": "Contrasta los hashes PRE y POST, la numeración de EventRecordID y la actividad "
+                 "de cada cuenta frente a su comportamiento habitual."},
+    ]
+    env["procedure"] = [
+        "Registro del caso y apertura de la cadena de custodia encadenada con SHA-256.",
+        "Identificación de cada evidencia (firma ElfFile, CRC de cabecera, versión, banderas) y "
+        "cálculo de hashes PRE.",
+        "Lectura completa de los registros con python-evtx en modo de solo lectura y "
+        "normalización segura del XML.",
+        "Unificación de los eventos en una línea de tiempo UTC; reconstrucción de sesiones "
+        "(4624/4672/4634) y resolución de SID a nombres de cuenta.",
+        "Ejecución de las reglas de detección correlacionadas con MITRE ATT&CK y cálculo de "
+        "estadísticas.",
+        "Verificación POST de la integridad y emisión de este informe, cuyo SHA-256 se registra "
+        "en la cadena de custodia.",
+    ]
+    env["references"] = [
+        "ISO/IEC 27037:2012. Directrices para la identificación, recolección, adquisición y "
+        "preservación de evidencia digital.",
+        "NIST SP 800-86. Guide to Integrating Forensic Techniques into Incident Response.",
+        "UNE 197010:2015. Criterios generales para la elaboración de informes y dictámenes "
+        "periciales sobre Tecnologías de la Información y las Comunicaciones.",
+        "MITRE ATT&CK for Enterprise. https://attack.mitre.org/",
+        "Microsoft. Security auditing events reference (Windows Security Log Events).",
+    ]
+    return env
+
+
+def _artifact_cards(case: Case, result: AnalysisResult, integrity: dict) -> list[dict]:
+    stats = {p.file_path.replace("\\", "/").split("/")[-1]: p for p in result.parse_stats}
+    intact = {i["evidence_id"]: i["intact"] for i in integrity["items"]}
+    cards = []
+    for item in case.evidence:
+        p = stats.get(item.file_name)
+        n_find = sum(1 for f in result.findings
+                     if any(e.source_file == item.file_name for e in result.events_for(f)))
+        state = []
+        state.append("íntegro (PRE = POST)" if intact.get(item.evidence_id) else
+                     "integridad no verificada")
+        if item.header and item.header.is_dirty:
+            state.append("cierre no limpio (dirty)")
+        cards.append({
+            "name": f"{item.evidence_id} · {item.file_name}",
+            "location": item.source_path,
+            "state": ", ".join(state),
+            "tool": f"{TOOL_NAME} v{__version__} (python-evtx {_pkg_version('python-evtx')})",
+            "procedure": "Lectura completa en streaming, normalización, correlación y detección.",
+            "results": (f"{fmt_int(p.records_parsed if p else item.total_records)} registros "
+                        f"procesados, {p.records_failed if p else 0} errores de lectura; "
+                        f"{n_find} hallazgo(s) con respaldo en este archivo."),
+        })
+    return cards
+
+
+def _actor(ev: EvtxEvent, result: AnalysisResult) -> str:
+    """Cuenta que ejecutó la acción registrada en el evento."""
+    user = ev.subject_user
+    if user:
+        domain = ev.get_field("SubjectDomainName")
+        full = f"{domain}\\{user}" if domain and domain not in ("-",) else user
+        if user.endswith("$"):
+            return f"SYSTEM ({full}, cuenta del equipo)"
+        return full
+    sid = ev.user_sid
+    if sid.upper().startswith("S-1-5-21-"):
+        shown = result.resolver.display(sid)
+        return shown if shown != sid else f"{sid} (cuenta de dominio; nombre no resuelto en los registros)"
+    if sid.upper() == "S-1-5-18":
+        return "SYSTEM (S-1-5-18)"
+    return ""
+
+
+def _active_users(result: AnalysisResult) -> list[dict]:
+    """Cuenta que ejecutó la acción y sesiones activas en el equipo en ese momento."""
+    rows = []
+    for f in result.findings:
+        if f.severity < Severity.HIGH:
+            continue
+        evs = result.events_for(f)
+        actors = sorted({_actor(e, result) for e in evs} - {""})
+        computers = {e.computer for e in evs}
+        active = sorted({s.user for s in result.sessions
+                         if s.computer in computers and s.start <= f.last_seen
+                         and (s.end is None or s.end >= f.first_seen)})
+        rows.append({
+            "rule_id": f.rule_id, "title": f.title, "severity": f.severity.name,
+            "severity_label": f.severity.label, "when": fmt_dt(f.first_seen),
+            "computer": ", ".join(sorted(computers)) or "—",
+            "actor": ", ".join(actors) or "No determinable con los registros aportados",
+            "active_sessions": ", ".join(active[:6]) or "Sin sesión interactiva reconstruida",
+        })
+    return rows
+
+
+def _s7_analysis(case: Case, result: AnalysisResult, integrity: dict, anti: dict) -> dict:
+    findings = [_finding_row(result, f) for f in result.findings]
+    return {
+        "artifacts": _artifact_cards(case, result, integrity),
+        "authentication": _s6_authentication(result),
+        "active_users": _active_users(result),
+        "findings": findings,
+        "techniques": sorted({t["id"] for f in findings for t in f["mitre"]}),
+        "antiforensics": anti,
+    }
+
+
+def _s8_timeline(result: AnalysisResult, min_severity: Severity, limit: int) -> dict:
+    offset = result.config.utc_offset_hours
+    selected = [e for e in result.timeline if e.is_relevant and e.severity >= min_severity]
+    events = []
+    for e in selected[:limit]:
+        row = event_row(e, result.resolver)
+        row["local"] = fmt_local(e.timestamp, offset)
+        events.append(row)
+    return {
+        "min_severity": min_severity.label,
+        "utc_offset": offset,
+        "total": len(selected),
+        "shown": min(len(selected), limit),
+        "truncated": len(selected) > limit,
+        "events": events,
+    }
+
+
+def _answer(key: str, case: Case, result: AnalysisResult, integrity: dict, anti: dict,
+            active: list[dict]) -> tuple[str, str, list[str]]:
+    """(SÍ/NO/..., fundamento, reglas) para cada proposición."""
+    by_rule: dict[str, list[Finding]] = defaultdict(list)
+    for f in result.findings:
+        by_rule[f.rule_id].append(f)
+
+    def cite(rules):
+        return sorted({r for r in rules if by_rule.get(r)})
+
+    if key == "integrity":
+        if integrity["all_intact"]:
+            names = ", ".join(i["file_name"] for i in integrity["items"])
+            return ("SÍ", f"Los valores MD5, SHA-1 y SHA-256 calculados antes y después del "
+                          f"análisis son idénticos para {names} (Sección 5), y la cadena de "
+                          "custodia no presenta alteraciones.", [])
+        return ("NO CONSTA", "Al menos una evidencia carece de verificación POST o presenta "
+                             "diferencias de hash (Sección 5).", [])
+    if key == "accounts":
+        fs = [f for r in ("AC-001", "AC-002", "AC-003", "PR-001", "AN-002") for f in by_rule[r]]
+        if not fs:
+            return ("NO", "No se encontraron eventos de creación, eliminación o modificación de "
+                          "cuentas ni altas en grupos privilegiados.", [])
+        parts = [f"{f.title} ({fmt_dt(f.first_seen, False)})" for f in
+                 sorted(fs, key=lambda f: f.first_seen)[:6]]
+        return ("SÍ", "Constan los siguientes hechos: " + "; ".join(parts) + ".",
+                cite(("AC-001", "AC-002", "AC-003", "PR-001", "AN-002")))
+    if key == "tools":
+        sus = by_rule["PE-001"]
+        if not sus:
+            n = sum(f.event_count for f in by_rule["PE-002"])
+            return ("NO", f"No se identificaron servicios con binarios de ejecución remota o "
+                          f"borrado seguro{f'; se registraron {n} instalaciones de servicios sin patrón sospechoso' if n else ''}.",
+                    cite(("PE-002",)))
+        parts = [f"{f.title.split(': ', 1)[-1]} ({f.event_count} evento(s), "
+                 f"{fmt_dt(f.first_seen, False)})" for f in sus]
+        return ("SÍ", "Se instalaron como servicio: " + "; ".join(parts) + ".", cite(("PE-001",)))
+    if key == "access":
+        rules = ("BF-001", "BF-002", "BF-003", "LM-001", "LM-002", "LM-003")
+        fs = [f for r in rules for f in by_rule[r]]
+        if not fs:
+            s = result.summary
+            return ("NO", f"No se detectaron patrones de fuerza bruta, password spraying, "
+                          f"accesos remotos ni uso anómalo de credenciales explícitas "
+                          f"({fmt_int(s.logons_failed)} inicios de sesión fallidos en total).", [])
+        parts = [f"{f.title} ({f.severity.label})" for f in fs[:6]]
+        return ("SÍ", "Se identificaron: " + "; ".join(parts) + ".", cite(rules))
+    if key == "tampering":
+        if anti["log_clears"]:
+            return ("SÍ", f"Se registraron {anti['log_clears']} evento(s) de borrado del registro "
+                          "(1102/104).", cite(("AF-001",)))
+        if anti["record_gaps"]:
+            return ("INDICIOS", "No hay eventos de borrado, pero existen saltos en la numeración "
+                                "de EventRecordID compatibles con eliminación selectiva.",
+                    cite(("AF-002",)))
+        return ("NO", "No constan eventos 1102/104 ni saltos en la numeración de EventRecordID; "
+                      "los registros son secuencialmente consistentes.", [])
+    if key == "active_user":
+        if not active:
+            return ("NO APLICA", "No se identificaron hechos de severidad alta o crítica que "
+                                 "requieran atribución.", [])
+        parts = [f"{a['title']}: ejecutado por {a['actor']}" for a in active[:6]]
+        return ("SÍ", "; ".join(parts) + ". El detalle de sesiones activas figura en la "
+                                         "Sección 7.", sorted({a["rule_id"] for a in active}))
+    return ("—", "", [])
+
+
+_ORDINALS = ("PRIMERA", "SEGUNDA", "TERCERA", "CUARTA", "QUINTA", "SEXTA", "SÉPTIMA",
+             "OCTAVA", "NOVENA", "DÉCIMA")
+
+
+def _s9_conclusions(case: Case, result: AnalysisResult, opts: ReportOptions, integrity: dict,
+                    anti: dict, active: list[dict], judicial: dict) -> dict:
+    items = []
+    for i, key in enumerate(opts.propositions):
+        verdict, basis, rules = _answer(key, case, result, integrity, anti, active)
+        items.append({"ordinal": _ORDINALS[i] if i < len(_ORDINALS) else str(i + 1),
+                      "n": i + 1, "proposition": PROPOSITIONS[key], "verdict": verdict,
+                      "basis": basis, "rules": ", ".join(rules)})
+    s = result.summary
+    general = (f"Las evidencias fueron suficientes y se adquirieron y preservaron correctamente"
+               if integrity["all_intact"] else
+               "La integridad de las evidencias no quedó plenamente demostrada")
+    general += (f". El nivel global de compromiso técnico se califica como "
+                f"{s.max_severity.label.upper()}: {s.risk_verdict.split(': ', 1)[-1]}")
+    return {
+        "opening": "Conforme a los resultados anteriormente expuestos, este perito llega a las "
+                   "siguientes conclusiones:",
+        "items": items,
+        "general": general,
+        "note": ("Las conclusiones se circunscriben al hecho tecnológico. La eventual "
+                 "responsabilidad o calificación jurídica de los hechos corresponde a la "
+                 "Autoridad Competente."),
+        "closing_formula": judicial["closing_formula"],
+        "signature": {"name": case.investigator, "title": judicial["expert"]["title"],
+                      "id": judicial["expert"]["id"], "license": judicial["expert"]["license"],
+                      "city": judicial["city"], "date": judicial["date_short"]},
+    }
+
+
+GLOSSARY = (
+    ("Cadena de custodia", "Registro cronológico de quién, cuándo y cómo manipuló la evidencia, "
+                           "que permite demostrar que no fue alterada."),
+    ("EVTX", "Formato binario de los registros de eventos de Windows Vista y posteriores."),
+    ("Event ID", "Identificador numérico del tipo de evento (p. ej., 4624 = inicio de sesión)."),
+    ("EventRecordID", "Número secuencial de cada registro dentro de un archivo .evtx; un salto "
+                      "puede indicar registros eliminados."),
+    ("Hash (MD5, SHA-1, SHA-256)", "Huella criptográfica de un archivo: cualquier cambio, por "
+                                   "mínimo que sea, produce un valor distinto."),
+    ("PRE / POST", "Hashes calculados antes y después del análisis para demostrar la integridad."),
+    ("SID", "Identificador de seguridad único de una cuenta o grupo de Windows."),
+    ("Logon Type", "Modalidad de un inicio de sesión: 2 interactivo, 3 red, 10 escritorio remoto..."),
+    ("MITRE ATT&CK", "Base de conocimiento pública de tácticas y técnicas de adversarios."),
+    ("PsExec", "Herramienta de administración que ejecuta procesos en equipos remotos "
+               "instalando el servicio PSEXESVC."),
+    ("BCWipe", "Herramienta de borrado seguro de archivos, considerada antiforense."),
+    ("Dirty", "Bandera de la cabecera EVTX que indica que el registro no se cerró limpiamente."),
+    ("UTC", "Tiempo universal coordinado. Panamá usa UTC-5 todo el año."),
+)
+
+
+def _s11_annexes(result: AnalysisResult) -> dict:
+    from ..core.event_catalog import EVENT_CATALOG
+    return {
+        "glossary": [{"term": t, "definition": d} for t, d in GLOSSARY],
+        "catalog": [{"event_id": eid, "channel": d.channel, "name": d.name,
+                     "category": d.category.value, "severity": d.severity.label,
+                     "count": result.summary.by_event_id.get(eid, 0)}
+                    for eid, d in sorted(EVENT_CATALOG.items())],
+        "sid_map": [{"sid": k, "account": v}
+                    for k, v in sorted(result.resolver.to_dict().items())][:60],
+        "sessions": [{"user": s.user, "computer": s.computer,
+                      "logon_type": s.logon_type.value if s.logon_type is not None else "",
+                      "start": fmt_dt(s.start), "end": fmt_dt(s.end) if s.end else "abierta",
+                      "privileged": s.privileged}
+                     for s in result.sessions if s.privileged or s.is_remote][:80],
     }
 
 
 # ---------------------------------------------------------------------------
 # API pública
 # ---------------------------------------------------------------------------
-def build_report(case: Case, result: AnalysisResult, *,
+def build_report(case: Case, result: AnalysisResult, options: Optional[ReportOptions] = None, *,
                  timeline_min_severity: Severity = Severity.HIGH,
                  timeline_limit: int = 500,
                  generated_at: Optional[datetime] = None) -> dict:
-    """Construye el modelo del informe con las 10 secciones periciales."""
+    """Construye el informe pericial (UNE 197010) con sus 11 secciones."""
+    opts = options or ReportOptions()
     generated_at = generated_at or datetime.now(timezone.utc)
-    integrity = _s3_integrity(case)
+    offset = result.config.utc_offset_hours
+    judicial = _judicial(case, opts, generated_at, offset)
+    sources = _s5_sources(case)
+    integrity = sources["integrity"]
     anti = _s9_antiforensics(case, result)
-    findings = [_finding_row(result, f) for f in result.findings]
+    analysis = _s7_analysis(case, result, integrity, anti)
     return {
         "meta": {
             "title": REPORT_TITLE,
+            "report_code": f"IPF-{case.case_number}",
             "tool": TOOL_NAME,
             "tool_version": __version__,
             "generated_at": fmt_dt(generated_at),
@@ -583,19 +1012,19 @@ def build_report(case: Case, result: AnalysisResult, *,
             "standards": list(STANDARDS),
             "sections": [{"key": k, "number": n, "title": t} for k, n, t in SECTIONS],
         },
-        "case": _s1_case(case),
-        "evidence": _s2_evidence(case),
-        "integrity": integrity,
-        "environment": _s4_environment(result),
+        "judicial": judicial,
         "executive": _s5_executive(case, result),
-        "authentication": _s6_authentication(result),
-        "findings": {
-            "items": findings,
-            "techniques": sorted({t["id"] for f in findings for t in f["mitre"]}),
-        },
+        "object": _s2_object(case, opts),
+        "scope": _s3_scope(case, result),
+        "background": _s4_background(case, result),
+        "sources": sources,
+        "methodology": _s6_methodology(result),
+        "analysis": analysis,
         "timeline": _s8_timeline(result, timeline_min_severity, timeline_limit),
-        "antiforensics": anti,
-        "conclusions": _s10_conclusions(case, result, integrity, anti),
+        "conclusions": _s9_conclusions(case, result, opts, integrity, anti,
+                                       analysis["active_users"], judicial),
+        "recommendations": _s10_recommendations(result),
+        "annexes": _s11_annexes(result),
     }
 
 

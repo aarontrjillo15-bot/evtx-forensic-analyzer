@@ -1,9 +1,9 @@
-"""Etapa 6: generación del informe pericial (HTML, PDF, JSON y CSV).
+"""Generador del informe pericial (HTML, PDF, JSON y CSV) con estructura UNE 197010.
 
 Uso típico::
 
     from evtx_analyzer.reporting import build_report, generate_reports
-    report = build_report(case, result)
+    report = build_report(case, result, ReportOptions(expediente="EXP-2026-001"))
     files = generate_reports(report, "cases/CASO-1/reports", "informe", ["html", "pdf"])
 """
 
@@ -14,7 +14,7 @@ from typing import Iterable
 
 from .exporters import (FORMATS, ExportedFile, export_csv, export_html, export_json,
                         file_sha256, render_html)
-from .model import SECTIONS, build_report
+from .model import SECTIONS, ReportOptions, build_report
 
 
 def export_pdf(report: dict, path):
@@ -43,5 +43,5 @@ def generate_reports(report: dict, out_dir: str | Path, basename: str,
     return files
 
 
-__all__ = ["FORMATS", "SECTIONS", "ExportedFile", "build_report", "export_csv", "export_html",
+__all__ = ["FORMATS", "SECTIONS", "ExportedFile", "ReportOptions", "build_report", "export_csv", "export_html",
            "export_json", "export_pdf", "file_sha256", "generate_reports", "render_html"]

@@ -1,8 +1,9 @@
-"""Etapa 6: informe pericial construido a partir de evidencias reales y escenarios sintéticos."""
+"""Informe pericial (estructura UNE 197010) a partir de evidencias reales y escenarios sintéticos."""
 
 import csv
 import json
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -11,12 +12,22 @@ from evtx_analyzer.analysis.engine import ForensicAnalyzer
 from evtx_analyzer.core.case_manager import Case
 from evtx_analyzer.core.models import Severity
 from evtx_analyzer.gui.controller import AppController
-from evtx_analyzer.reporting import (SECTIONS, build_report, export_csv, export_html,
-                                     export_json, export_pdf, generate_reports, render_html)
-from evtx_analyzer.reporting.model import parse_mitre
+from evtx_analyzer.reporting import (SECTIONS, ReportOptions, build_report, export_csv,
+                                     export_html, export_json, export_pdf, generate_reports,
+                                     render_html)
+from evtx_analyzer.reporting.model import fmt_local, fmt_long_date, parse_mitre
 from scenarios import Scenario
 
 FIX = Path(__file__).parent / "fixtures"
+WHEN = datetime(2026, 11, 28, 15, 0, tzinfo=timezone.utc)
+EXPECTED_TITLES = [
+    "Resumen ejecutivo", "Objeto del peritaje y proposiciones de la prueba",
+    "Alcance y limitaciones", "Antecedentes del caso",
+    "Fuentes de información y cadena de custodia", "Metodología y entorno técnico",
+    "Análisis forense detallado y hallazgos", "Línea de tiempo forense",
+    "Conclusiones periciales", "Recomendaciones de seguridad y mitigación",
+    "Anexos y glosario técnico",
+]
 
 
 @pytest.fixture(scope="module")
@@ -34,66 +45,128 @@ def analyzed(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def report(analyzed):
-    return build_report(analyzed.case, analyzed.result)
+    opts = ReportOptions(expediente="EXP-2026-0451", requester="Ministerio Público",
+                         expert_id="2-745-1234")
+    return build_report(analyzed.case, analyzed.result, opts, generated_at=WHEN)
 
 
-def test_report_has_the_ten_mandatory_sections(report):
-    numbers = [s["number"] for s in report["meta"]["sections"]]
-    assert numbers == list(range(1, 11))
+def test_report_follows_une_197010_structure(report):
+    sections = report["meta"]["sections"]
+    assert [s["number"] for s in sections] == list(range(1, 12))
+    assert [s["title"] for s in sections] == EXPECTED_TITLES
     for key, _, _ in SECTIONS:
         assert key in report, key
+    assert report["meta"]["report_code"] == "IPF-CASO-2026-0100"
 
 
-def test_case_and_custody_section(report):
-    s1 = report["case"]
-    assert s1["case_number"] == "CASO-2026-0100"
-    assert s1["custody_chain_ok"] and s1["preserved"]
-    assert [e["sequence"] for e in s1["custody"]] == list(range(1, len(s1["custody"]) + 1))
+def test_judicial_header_and_closing_formula(report):
+    j = report["judicial"]
+    assert j["expediente"] == "EXP-2026-0451" and j["requester"] == "Ministerio Público"
+    assert j["authority"].startswith("Autoridad Judicial / Ministerio Público")
+    assert j["intro"].startswith("Yo, Perito de Prueba")
+    assert "juramento" in j["oath"] and "imparcialidad" in j["oath"]
+    assert j["closing_formula"] == (
+        "Esta es mi fiel y técnica Información Pericial, que someto al más ilustrado dictamen "
+        "de la Autoridad Competente en Penonomé, a los 28 días del mes de noviembre de 2026, "
+        "y para que conste, firmo: Perito de Prueba, Perito en Informática Forense.")
+    sig = report["conclusions"]["signature"]
+    assert sig["id"] == "2-745-1234" and sig["city"] == "Penonomé"
 
 
-def test_evidence_and_integrity_sections(report):
-    assert {e["file_name"] for e in report["evidence"]} == {"sample_security.evtx",
-                                                            "sample_system.evtx"}
-    assert all(e["evtx_version"] == "3.1" for e in report["evidence"])
-    integ = report["integrity"]
-    assert integ["all_intact"]
-    for item in integ["items"]:
+def test_report_options_round_trip_and_unknown_keys():
+    opts = ReportOptions.from_dict({"expediente": "X-1", "city": "Panamá", "bogus": 1,
+                                    "propositions": ["integrity", "nope"]})
+    assert opts.expediente == "X-1" and opts.city == "Panamá"
+    assert opts.propositions == ["integrity"]
+    assert ReportOptions.from_dict(opts.to_dict()) == opts
+    assert ReportOptions.from_dict(None).propositions  # por defecto: todas
+
+
+def test_dates_long_format_and_local_time():
+    assert fmt_long_date(WHEN) == "28 días del mes de noviembre de 2026"
+    assert fmt_long_date(datetime(2026, 12, 1)) == "1 día del mes de diciembre de 2026"
+    assert fmt_local(WHEN, -5).startswith("2026-11-28 10:00:00")
+
+
+def test_sources_custody_and_integrity(report):
+    src = report["sources"]
+    assert {e["file_name"] for e in src["evidence"]} == {"sample_security.evtx",
+                                                         "sample_system.evtx"}
+    assert all(e["evtx_version"] == "3.1" for e in src["evidence"])
+    assert src["integrity"]["all_intact"]
+    for item in src["integrity"]["items"]:
         assert [r["algorithm"] for r in item["rows"]] == ["MD5", "SHA-1", "SHA-256"]
         for r in item["rows"]:
             assert r["match"] is True and r["pre"] == r["post"] and r["pre"]
+    cu = src["custody"]
+    assert cu["custody_chain_ok"] and cu["preserved"]
+    assert [e["sequence"] for e in cu["custody"]] == list(range(1, len(cu["custody"]) + 1))
 
 
-def test_executive_findings_and_timeline_sections(analyzed, report):
-    res = analyzed.result
-    assert report["executive"]["risk_level"] == res.summary.max_severity.name == "CRITICAL"
-    assert len(report["executive"]["kpis"]) == 4 and report["executive"]["narrative"]
-    items = report["findings"]["items"]
-    assert len(items) == len(res.findings)
-    psexec = next(f for f in items if f["title"].endswith("PsExec"))
+def test_methodology_lists_methods_tools_and_standards(report):
+    m = report["methodology"]
+    names = " ".join(x["name"] for x in m["methods"]).lower()
+    assert "deductivo" in names and "analítico" in names
+    assert any(l["name"] == "python-evtx" and l["version"] for l in m["libraries"])
+    assert any("UNE 197010" in r for r in m["references"])
+    assert any("27037" in r for r in m["references"])
+
+
+def test_analysis_findings_artifacts_and_active_user(analyzed, report):
+    an = report["analysis"]
+    assert len(an["findings"]) == len(analyzed.result.findings)
+    psexec = next(f for f in an["findings"] if f["title"].endswith("PsExec"))
     assert [t["id"] for t in psexec["mitre"]] == ["T1543.003", "T1569.002"]
     assert psexec["mitre"][0]["url"] == "https://attack.mitre.org/techniques/T1543/003/"
-    tl = report["timeline"]["events"]
-    assert tl and all(Severity[e["severity"]] >= Severity.HIGH for e in tl)
-    assert [e["timestamp_iso"] for e in tl] == sorted(e["timestamp_iso"] for e in tl)
-    assert not any(e["user"].startswith("S-1-5-21") for e in tl if e["event_id"] == 4732)
+    assert {c["name"] for c in an["artifacts"]} and all(c["results"] for c in an["artifacts"])
+    assert an["active_users"]
+    assert all(Severity[u["severity"]] >= Severity.HIGH for u in an["active_users"])
+    assert any("fsir" in u["actor"] for u in an["active_users"])
+    assert an["authentication"]["successful"] == 583
 
 
-def test_authentication_and_conclusions(report):
-    auth = report["authentication"]
-    assert auth["successful"] == 583
-    assert sum(t["count"] for t in auth["logon_types"]) > 0
-    assert any(r["account"].endswith("fsir") for r in auth["flagged_accounts"])
-    recs = report["conclusions"]["recommendations"]
+def test_timeline_has_utc_and_local_time(report):
+    tl = report["timeline"]
+    assert tl["utc_offset"] == -5 and tl["events"]
+    assert all(Severity[e["severity"]] >= Severity.HIGH for e in tl["events"])
+    assert [e["timestamp_iso"] for e in tl["events"]] == sorted(e["timestamp_iso"]
+                                                                for e in tl["events"])
+    first = tl["events"][0]
+    assert "(UTC-5)" in first["local"] and first["local"][:19] != first["timestamp"][:19]
+    assert not any(e["user"].startswith("S-1-5-21") for e in tl["events"]
+                   if e["event_id"] == 4732)
+
+
+def test_conclusions_answer_each_proposition_categorically(report):
+    c = report["conclusions"]
+    items = c["items"]
+    assert [i["ordinal"] for i in items] == ["PRIMERA", "SEGUNDA", "TERCERA", "CUARTA",
+                                             "QUINTA", "SEXTA"]
+    assert all(i["verdict"] in {"SÍ", "NO", "NO CONSTA", "INDICIOS", "NO APLICA"} for i in items)
+    verdicts = [i["verdict"] for i in items]
+    assert verdicts == ["SÍ", "SÍ", "SÍ", "NO", "NO", "SÍ"]
+    assert c["opening"].startswith("Conforme a los resultados")
+    assert len(report["object"]["propositions"]) == len(items)
+
+
+def test_recommendations_and_annexes(report):
+    recs = report["recommendations"]["items"]
     assert recs[0]["priority"] == "Inmediata"
-    assert any(r["priority"] == "Legal" for r in recs)
+    ax = report["annexes"]
+    assert {g["term"] for g in ax["glossary"]} >= {"EVTX", "Cadena de custodia"}
+    assert any(e["event_id"] == 4624 and e["count"] == 583 for e in ax["catalog"])
 
 
 def test_html_export(report, tmp_path):
     out = export_html(report, tmp_path / "informe.html")
     html = out.path.read_text(encoding="utf-8")
-    for n in range(1, 11):
+    for n in range(1, 12):
         assert f'id="sec-{n}"' in html
-    assert "CASO-2026-0100" in html and "@media print" in html and "{{" not in html
+    assert "EXP-2026-0451" in html and "IPF-CASO-2026-0100" in html
+    assert "E. S. D." in html and "vengo ante usted con el respeto acostumbrado" in html
+    assert "Esta es mi fiel y técnica Información Pericial" in html
+    assert 'counter(page) " de " counter(pages)' in html and "@media print" in html
+    assert "{{" not in html and "Fase" not in html.replace("Fase NIST", "")
     assert len(out.sha256) == 64 and out.size == out.path.stat().st_size
 
 
@@ -101,26 +174,31 @@ def test_json_export_round_trip(report, tmp_path):
     out = export_json(report, tmp_path / "informe.json")
     data = json.loads(out.path.read_text(encoding="utf-8"))
     assert data["meta"]["case_number"] == "CASO-2026-0100"
-    assert len(data["findings"]["items"]) == len(report["findings"]["items"])
+    assert data["judicial"]["expediente"] == "EXP-2026-0451"
+    assert len(data["analysis"]["findings"]) == len(report["analysis"]["findings"])
 
 
 def test_csv_export(report, tmp_path):
     files = export_csv(report, tmp_path / "informe.csv")
     names = {f.path.name for f in files}
-    assert {"informe_hallazgos.csv", "informe_timeline.csv", "informe_integridad.csv",
-            "informe_evidencias.csv", "informe_custodia.csv", "informe_cuentas.csv"} == names
+    assert {f"informe_{n}.csv" for n in ("hallazgos", "timeline", "integridad", "evidencias",
+                                          "custodia", "cuentas", "usuario_activo",
+                                          "conclusiones")} == names
     with (tmp_path / "informe_hallazgos.csv").open(encoding="utf-8-sig") as fh:
         rows = list(csv.DictReader(fh, delimiter=";"))
-    assert len(rows) == len(report["findings"]["items"])
+    assert len(rows) == len(report["analysis"]["findings"])
     with (tmp_path / "informe_integridad.csv").open(encoding="utf-8-sig") as fh:
         assert {r["match"] for r in csv.DictReader(fh, delimiter=";")} == {"SI"}
+    with (tmp_path / "informe_conclusiones.csv").open(encoding="utf-8-sig") as fh:
+        assert [r["ordinal"] for r in csv.DictReader(fh, delimiter=";")][0] == "PRIMERA"
 
 
 def test_pdf_export(report, tmp_path):
     out = export_pdf(report, tmp_path / "informe.pdf")
     data = out.path.read_bytes()
     assert data.startswith(b"%PDF")
-    assert len(re.findall(rb"/Type /Page\b", data)) >= 11  # portada + índice + 10 secciones
+    # portada judicial + índice + 11 secciones (cada una inicia página)
+    assert len(re.findall(rb"/Type /Page\b", data)) >= 13
 
 
 def test_generate_reports_validates_formats(report, tmp_path):
@@ -130,14 +208,19 @@ def test_generate_reports_validates_formats(report, tmp_path):
         generate_reports(report, tmp_path, "rep", ["docx"])
 
 
-def test_controller_logs_reports_in_custody_chain(analyzed, tmp_path):
-    files = analyzed.generate_report(["html", "pdf"], str(tmp_path), "Informe_prueba")
+def test_controller_logs_reports_and_persists_options(analyzed, tmp_path):
+    opts = ReportOptions(expediente="EXP-9", requester="Fiscalía Metropolitana")
+    files = analyzed.generate_report(["html", "pdf"], str(tmp_path), "Informe_prueba",
+                                     options=opts)
     entries = [e for e in analyzed.case.custody_log if e.action == "INFORME_GENERADO"]
     assert len(entries) == len(files) == 2
     assert all(f.sha256 in e.details for f, e in zip(files, entries))
     assert analyzed.case.verify_custody_chain()[0]
+    assert analyzed.report_options().expediente == "EXP-9"
+    assert "Fiscalía Metropolitana" in (tmp_path / "Informe_prueba.html").read_text("utf-8")
     preview = analyzed.preview_report()
     assert preview.exists() and preview.suffix == ".html"
+    assert "EXP-9" in preview.read_text(encoding="utf-8")
 
 
 def test_controller_rejects_bad_basename(analyzed, tmp_path):
@@ -156,19 +239,25 @@ def _synthetic_report():
     return build_report(case, result)
 
 
-def test_antiforensics_section_detects_log_clear():
+def test_antiforensics_and_tampering_conclusion():
     rep = _synthetic_report()
-    af = rep["antiforensics"]
+    af = rep["analysis"]["antiforensics"]
     assert af["log_clears"] == 1
     assert af["tampering_events"][0]["event_id"] == 1102
     assert "borrado" in af["verdict"]
-    assert not rep["integrity"]["all_intact"]  # sin evidencias no hay integridad demostrada
+    assert not rep["sources"]["integrity"]["all_intact"]  # sin evidencias no hay integridad
+    by_key = {p["key"]: c for p, c in zip(rep["object"]["propositions"],
+                                          rep["conclusions"]["items"])}
+    assert by_key["tampering"]["verdict"] == "SÍ"
+    assert by_key["integrity"]["verdict"] != "SÍ"
 
 
-def test_html_escapes_untrusted_event_data():
-    html = render_html(_synthetic_report())
+def test_html_and_pdf_escape_untrusted_event_data(tmp_path):
+    rep = _synthetic_report()
+    html = render_html(rep)
     assert "<script>alert(1)</script>" not in html
     assert "&lt;script&gt;" in html
+    assert export_pdf(rep, tmp_path / "x.pdf").path.read_bytes().startswith(b"%PDF")
 
 
 def test_parse_mitre_handles_multiple_and_empty():

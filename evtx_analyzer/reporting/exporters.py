@@ -76,29 +76,33 @@ def _write_csv(path: Path, columns: Sequence[str], rows: Iterable[dict]) -> None
 
 def csv_tables(report: dict) -> dict[str, tuple[Sequence[str], list[dict]]]:
     """Tablas tabulares del informe (nombre -> (columnas, filas))."""
-    findings = [{**f, "mitre": f["mitre_text"]} for f in report["findings"]["items"]]
+    findings = [{**f, "mitre": f["mitre_text"]} for f in report["analysis"]["findings"]]
     integrity = [{"evidence_id": it["evidence_id"], "file_name": it["file_name"],
                   "algorithm": r["algorithm"], "pre": r["pre"], "post": r["post"],
                   "match": {True: "SI", False: "NO", None: "PENDIENTE"}[r["match"]],
                   "pre_at": it["pre_at"], "post_at": it["post_at"]}
-                 for it in report["integrity"]["items"] for r in it["rows"]]
+                 for it in report["sources"]["integrity"]["items"] for r in it["rows"]]
     return {
         "hallazgos": (("rule_id", "title", "severity_label", "category", "mitre", "first_seen",
                        "last_seen", "event_count", "record_ids", "sources", "users", "ips",
                        "impact", "recommendation"), findings),
         "timeline": (("timestamp_iso", "record_id", "event_id", "severity_label", "category",
                       "computer", "user", "source_ip", "logon_type", "description", "summary",
-                      "source_file"), report["timeline"]["events"]),
+                      "source_file", "local"), report["timeline"]["events"]),
         "evidencias": (("evidence_id", "file_name", "source_path", "size_bytes", "evtx_version",
                         "registered_at", "registered_by", "acquisition_host", "source_computer",
                         "source_os", "channels", "total_records", "first_event", "last_event",
-                        "dirty", "header_checksum_valid"), report["evidence"]),
+                        "dirty", "header_checksum_valid"), report["sources"]["evidence"]),
         "integridad": (("evidence_id", "file_name", "algorithm", "pre", "post", "match",
                         "pre_at", "post_at"), integrity),
         "custodia": (("sequence", "timestamp", "actor", "action", "evidence_id", "details",
-                      "entry_hash"), report["case"]["custody"]),
+                      "entry_hash"), report["sources"]["custody"]["custody"]),
         "cuentas": (("user", "sessions", "privileged", "remote", "failed", "sources"),
-                    report["authentication"]["accounts"]),
+                    report["analysis"]["authentication"]["accounts"]),
+        "usuario_activo": (("rule_id", "title", "severity_label", "when", "computer", "actor",
+                            "active_sessions"), report["analysis"]["active_users"]),
+        "conclusiones": (("ordinal", "proposition", "verdict", "basis", "rules"),
+                         report["conclusions"]["items"]),
     }
 
 
