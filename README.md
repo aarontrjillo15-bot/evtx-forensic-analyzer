@@ -72,9 +72,21 @@ python main.py            # abre la aplicación de escritorio
   (100/250/500 filas) e inspector con detalles, EventData y XML original (leído bajo demanda).
 * **Centro de amenazas**: tarjetas por hallazgo con técnica MITRE, evidencia de respaldo y
   recomendación; "Ver eventos" abre la timeline con exactamente esos registros.
+* **Modo oscuro / claro**: selector en la parte inferior de la barra lateral. Cambia en caliente
+  (tarjetas, gráficos y tablas incluidos) y la preferencia se guarda en
+  `~/.evtx_forensic_analyzer.json` (ruta configurable con `EVTX_ANALYZER_SETTINGS`). En modo claro
+  los acentos de severidad usan tonos más oscuros para mantener el contraste sobre blanco.
 * Todo el trabajo pesado corre en hilos secundarios con barra de progreso, mensajes del tipo
   "Procesando registro 1.500 de 3.862" y botón de cancelar; los errores (archivo corrupto,
   protegido, datos incompletos) se muestran en diálogos claros.
+
+**Modo claro**
+
+| Dashboard ejecutivo | Timeline con inspector XML |
+|---|---|
+| ![Dashboard claro](docs/screenshots/10_claro_dashboard.png) | ![Timeline claro](docs/screenshots/12_claro_timeline.png) |
+| **Caso, evidencias e integridad** | **Centro de amenazas** |
+| ![Caso claro](docs/screenshots/11_claro_caso.png) | ![Amenazas claro](docs/screenshots/13_claro_amenazas.png) |
 
 Las capturas se regeneran con `xvfb-run -a python tools/capture_screenshots.py` (Linux) o
 `python tools/capture_screenshots.py` (Windows).
