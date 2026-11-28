@@ -1,9 +1,11 @@
 """Punto de entrada de EVTX Forensic Analyzer.
 
-En la Fase 1 ofrece una CLI mínima para crear un caso, registrar una evidencia
-.evtx y verificar su integridad. La interfaz gráfica se incorpora en la Fase 4.
+Sin argumentos abre la interfaz gráfica. Los subcomandos permiten usar la
+herramienta desde la consola (automatización, servidores sin escritorio).
 
 Uso:
+    python main.py                       # interfaz gráfica
+    python main.py gui --cases-dir D:\casos
     python main.py nuevo-caso --numero CASO-2026-0001 --nombre "..." --investigador "..."
     python main.py registrar --numero CASO-2026-0001 ruta/Security.evtx
     python main.py analizar  --numero CASO-2026-0001 EV-XXXXXXXX
@@ -23,7 +25,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="evtx-analyzer",
                                      description=f"{__app_name__} v{__version__}")
     parser.add_argument("--cases-dir", default="cases")
-    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub = parser.add_subparsers(dest="cmd")
+    sub.add_parser("gui", help="Abrir la interfaz gráfica (por defecto)")
 
     p = sub.add_parser("nuevo-caso", help="Etapa 1: registrar un caso")
     p.add_argument("--numero")
@@ -47,6 +50,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("evidencia_id")
 
     args = parser.parse_args(argv)
+    if args.cmd in (None, "gui"):
+        return _launch_gui(args.cases_dir)
     manager = CaseManager(args.cases_dir)
 
     if args.cmd == "nuevo-caso":
@@ -70,6 +75,19 @@ def main(argv: list[str] | None = None) -> int:
         result = manager.verify_evidence(case, args.evidencia_id)
         print(result.verdict)
         return 0 if result.is_intact else 2
+    return 0
+
+
+def _launch_gui(cases_dir: str) -> int:
+    try:
+        from evtx_analyzer.gui import run
+    except ImportError as exc:  # pragma: no cover - depende de la instalación
+        print(f"No se pudo cargar la interfaz gráfica ({exc}).\n"
+              "Instale las dependencias con: pip install -r requirements.txt\n"
+              "En Linux puede requerir además el paquete del sistema python3-tk.",
+              file=sys.stderr)
+        return 1
+    run(cases_dir)
     return 0
 
 
