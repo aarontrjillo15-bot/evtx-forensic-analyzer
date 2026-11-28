@@ -19,7 +19,7 @@ from evtx_analyzer.core.evidence import InvalidEvidenceError  # noqa: E402
 
 @pytest.fixture
 def app(tmp_path):
-    a = EvtxApp(AppController(tmp_path / "cases"))
+    a = EvtxApp(AppController(tmp_path / "cases"), appearance="dark")
     a.update()
     yield a
     a.destroy()
@@ -48,3 +48,35 @@ def test_friendly_errors():
     title, msg = friendly_error(InvalidEvidenceError("firma inválida"))
     assert title == "Archivo EVTX no válido" and "dañado" in msg
     assert friendly_error(PermissionError("x"))[0] == "Archivo protegido"
+
+
+def test_theme_toggle_switches_palette_and_persists(tmp_path, monkeypatch):
+    from evtx_analyzer.gui import settings, theme as T
+    from evtx_analyzer.gui.widgets import _CHARTS
+
+    monkeypatch.setenv("EVTX_ANALYZER_SETTINGS", str(tmp_path / "prefs.json"))
+    a = EvtxApp(AppController(tmp_path / "cases"), appearance="dark")
+    try:
+        a.show("dashboard")
+        a.update()
+        assert T.is_dark()
+        a.set_appearance("light")
+        a.update()
+        assert ctk.get_appearance_mode() == "Light"
+        assert a.mode_switch.get().endswith("Claro")
+        live = [ch for ch in list(_CHARTS) if ch.tk is a.tk]
+        assert live and all(ch.cget("bg") == T.c(ch._bg) for ch in live)
+        assert settings.load()["appearance"] == "light"
+        a.set_appearance("dark", persist=False)
+        assert settings.load()["appearance"] == "light"
+    finally:
+        a.destroy()
+        ctk.set_appearance_mode("dark")
+
+
+def test_settings_ignore_invalid_file(tmp_path, monkeypatch):
+    from evtx_analyzer.gui import settings
+    prefs = tmp_path / "prefs.json"
+    prefs.write_text("{no es json", encoding="utf-8")
+    monkeypatch.setenv("EVTX_ANALYZER_SETTINGS", str(prefs))
+    assert settings.load() == {"appearance": "dark"}
