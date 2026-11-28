@@ -4,7 +4,7 @@ Herramienta forense de escritorio en Python para el análisis de registros de
 eventos de Windows (`.evtx`). Proyecto semestral de **Ciberinformática**
 (Prof. Rafael Vejarano, UTP), alineado con **ISO/IEC 27037** y **NIST SP 800-86**.
 
-> Estado: **Fase 2 de 6** (núcleo forense + parser EVTX, timeline y sesiones).
+> Estado: **Fase 3 de 6** (núcleo forense, parser EVTX, timeline y motor de hallazgos).
 
 ## Arquitectura (6 etapas)
 
@@ -14,7 +14,7 @@ eventos de Windows (`.evtx`). Proyecto semestral de **Ciberinformática**
 | 2 | Identificación de la evidencia | `evtx_analyzer/core/evidence.py` | ✅ |
 | 3 | Verificación de integridad (MD5, SHA-1, SHA-256) | `evtx_analyzer/core/hash_verifier.py` | ✅ |
 | 4 | Análisis especializado (python-evtx): parser, timeline, sesiones | `evtx_analyzer/parser/`, `evtx_analyzer/analysis/` | ✅ |
-| 5 | Generación de hallazgos | `evtx_analyzer/analysis/` | Fase 3 |
+| 5 | Generación de hallazgos y estadísticas | `evtx_analyzer/analysis/detectors.py`, `stats.py` | ✅ |
 | 6 | Informe HTML / PDF | `evtx_analyzer/reporting/` | Fase 5 |
 
 ## Estructura
@@ -74,6 +74,37 @@ en la cadena de custodia.
   saltos de EventRecordID (posible borrado selectivo), exportable a CSV/JSON.
 * **Sesiones**: correlación 4624 ↔ 4672 ↔ 4634/4647 por LogonID (duración, origen, privilegios).
 * **Identificación del SO** a partir del evento 6009 del log System.
+
+## Motor de hallazgos (Fase 3)
+
+`ForensicAnalyzer` (`evtx_analyzer/analysis/engine.py`) ejecuta todo el flujo: lectura →
+timeline → resolución de SID → sesiones → detectores → estadísticas. Los umbrales se ajustan
+en `DetectionConfig` (por defecto: 5 fallos en 10 min, spraying con 4 cuentas en 30 min,
+horario laboral 07-19 lun-vie UTC-5).
+
+| Regla | Detección | MITRE ATT&CK |
+|-------|-----------|--------------|
+| BF-001 | Fuerza bruta: N fallos 4625 contra una cuenta en X minutos | T1110.001 |
+| BF-002 | Password spraying: un origen contra muchas cuentas | T1110.003 |
+| BF-003 | Inicio de sesión exitoso tras fuerza bruta (posible compromiso) | T1110 / T1078 |
+| LM-001 | Accesos RDP (4624 tipo 10), con alerta si la IP es pública | T1021.001 |
+| LM-002 | Accesos de red (tipo 3) y patrón de Pass-the-Hash | T1021.002 / T1550.002 |
+| LM-003 | Credenciales explícitas (4648) hacia otros equipos o RunAs | T1021 / T1134 |
+| AF-001 | Borrado del registro Security (1102) o System (104) | T1070.001 |
+| AF-002 | Saltos en EventRecordID (registros eliminados) | T1070 |
+| AF-003 | Periodos prolongados sin eventos | - |
+| PE-001 | Servicio sospechoso (PsExec, PowerShell, rutas temporales, BCWipe/SDelete) | T1543.003 / T1569.002 |
+| PE-002 | Inventario de servicios instalados | T1543.003 |
+| PR-001 | Alta en grupo privilegiado con SID resuelto a nombre | T1098 |
+| AC-001 | Cuenta creada; crítica si se eleva a administrador en < 24 h (backdoor) | T1136.001 |
+| AC-002 | Cuenta eliminada; crítica si fue temporal (creada y borrada en < 24 h) | T1531 / T1070 |
+| AC-003 | Habilitación o reset de contraseña hecha por un tercero | T1098 |
+| AN-001 | Inicios de sesión fuera del horario laboral | T1078 |
+| AN-002 | Cuenta renombrada (un SID con varios nombres) | T1036 |
+
+`ForensicSummary` (`stats.py`) entrega distribución por severidad y categoría, Top de usuarios,
+equipos e IPs, éxito/fallo de autenticación con motivos, tipos de logon, actividad diaria y por
+hora, sesiones y un dictamen de riesgo global, listo para la GUI y el informe.
 
 ## Licencia
 

@@ -17,7 +17,6 @@ import sys
 
 from evtx_analyzer import __app_name__, __version__
 from evtx_analyzer.core.case_manager import CaseManager
-from evtx_analyzer.core.models import Severity
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -37,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--numero", required=True)
     p.add_argument("archivo")
 
-    p = sub.add_parser("analizar", help="Etapa 4: parsing, timeline y sesiones")
+    p = sub.add_parser("analizar", help="Etapas 4 y 5: parsing, timeline, sesiones y hallazgos")
     p.add_argument("--numero", required=True)
     p.add_argument("evidencia_id")
     p.add_argument("--todos", action="store_true",
@@ -75,41 +74,47 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _analyze(manager: CaseManager, args) -> int:
-    from evtx_analyzer.analysis import Timeline, build_sessions
-    from evtx_analyzer.parser import EvtxReader
+    import json
+
+    from evtx_analyzer.analysis import ForensicAnalyzer
 
     case = manager.load(args.numero)
     item = case.get_evidence(args.evidencia_id)
     case.log_action("ANALISIS_INICIADO", f"Parsing de {item.file_name} con python-evtx",
                     item.evidence_id)
-    reader = EvtxReader(item.source_path, only_relevant=not args.todos)
-    events = reader.read_all(progress=lambda d, t: print(f"\r  chunks {d}/{t}", end=""))
+    result = ForensicAnalyzer().analyze_files(
+        [item.source_path],
+        progress=lambda name, i, n, d, t: print(f"\r  {name}: chunk {d}/{t}", end=""))
     print()
-    stats = reader.stats
+    stats = result.parse_stats[0]
     stats.apply_to(item)
-    timeline = Timeline(events)
-    sessions = build_sessions(timeline)
+    timeline = result.timeline if args.todos else result.relevant
 
     out = manager.exports_dir(case)
     csv_path = timeline.export_csv(out / f"{item.evidence_id}_timeline.csv")
+    json_path = out / f"{item.evidence_id}_analisis.json"
+    json_path.write_text(json.dumps(result.to_dict(), ensure_ascii=False, indent=2),
+                         encoding="utf-8")
     case.log_action("ANALISIS_FINALIZADO",
                     f"{stats.records_parsed}/{stats.records_seen} registros, "
-                    f"{len(timeline)} en timeline, {stats.records_failed} errores",
+                    f"{len(result.findings)} hallazgos, {stats.records_failed} errores",
                     item.evidence_id)
-    result = manager.verify_evidence(case, item.evidence_id)  # hash POST + guardado
+    integrity = manager.verify_evidence(case, item.evidence_id)  # hash POST + guardado
 
+    summary = result.summary
     print(f"Registros: {stats.records_parsed}/{stats.records_seen} "
           f"({stats.success_rate:.1f}%), errores {stats.records_failed}, "
           f"{stats.duration_seconds:.1f}s")
     print(f"Equipo: {item.source_computer or '-'} | SO: {item.source_os or '-'}")
-    print(f"Periodo: {timeline.start} -> {timeline.end}")
-    print("Eventos del catálogo:", dict(sorted(timeline.count_by("event_id").items())))
-    print(f"Sesiones de usuario reconstruidas: {len(sessions)}")
-    for ev in timeline.filter(min_severity=Severity.HIGH)[:15]:
-        print(f"  [{ev.severity.label}] {ev.timestamp:%Y-%m-%d %H:%M:%S} #{ev.record_id} {ev.summary}")
-    print(f"Timeline CSV: {csv_path}")
-    print(result.verdict)
-    return 0 if result.is_intact else 2
+    print(f"Periodo: {summary.start} -> {summary.end}")
+    print(f"Eventos relevantes: {summary.relevant_events} | sesiones: {summary.sessions_total}")
+    print(f"Hallazgos ({len(result.findings)}):")
+    for f in result.findings:
+        print(f"  [{f.severity.label:<11}] {f.rule_id} {f.title}")
+    print(f"Riesgo global: {summary.risk_verdict}")
+    print(f"Timeline CSV: {csv_path}\nResultado JSON: {json_path}")
+    print(integrity.verdict)
+    return 0 if integrity.is_intact else 2
 
 
 if __name__ == "__main__":
