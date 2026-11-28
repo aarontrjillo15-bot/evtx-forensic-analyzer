@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "evtx-forensic-analyzer"
+version = "1.0.0"
+description = "Análisis forense de registros de eventos de Windows (.evtx) alineado con ISO/IEC 27037 y NIST SP 800-86"
+readme = "README.md"
+authors = [{ name = "Aaron Alcides Trujillo Villalobos", email = "aaron.trujillo@utp.ac.pa" }]
+requires-python = ">=3.10"
+keywords = ["forensics", "dfir", "evtx", "windows-event-log", "mitre-attack"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Security",
+    "Natural Language :: Spanish",
+]
+dependencies = [
+    "python-evtx>=0.8.1",
+    "lxml>=5.2.0",
+    "customtkinter>=5.2.2",
+    "tkinterdnd2>=0.4.2",
+    "Jinja2>=3.1.4",
+    "reportlab>=4.2.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-cov>=5.0"]
+
+[project.scripts]
+evtx-analyzer = "main:main"
+
+[tool.setuptools]
+py-modules = ["main"]
+
+[tool.setuptools.packages.find]
+include = ["evtx_analyzer*"]
+
+[tool.setuptools.package-data]
+"evtx_analyzer.reporting" = ["templates/*.j2"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = ["error"]
