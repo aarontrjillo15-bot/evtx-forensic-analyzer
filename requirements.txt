@@ -1,0 +1,19 @@
+# ============================================================
+# EVTX Forensic Analyzer - Dependencias de ejecución
+# Python >= 3.10
+# ============================================================
+
+# --- Etapa 4: análisis especializado (parsing de .evtx) ---
+python-evtx>=0.8.1        # Parser forense de Windows Event Log (Willi Ballenthin)
+lxml>=5.2.0               # Procesamiento rápido y seguro del XML de cada registro
+
+# --- Interfaz gráfica (multihilo) ---
+customtkinter>=5.2.2      # GUI moderna sobre Tkinter
+
+# --- Etapa 5: hallazgos, estadísticas y evidencia gráfica ---
+pandas>=2.2.0             # Agregaciones, líneas de tiempo y estadísticas
+matplotlib>=3.8.0         # Gráficos embebidos en GUI e informe
+
+# --- Etapa 6: generación del informe ---
+Jinja2>=3.1.4             # Plantillas del informe HTML interactivo
+reportlab>=4.2.0          # Informe PDF profesional (sin dependencias nativas en Windows)

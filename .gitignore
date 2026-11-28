@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# IDE / SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Datos de casos generados localmente (no versionar evidencia real)
+cases/*
+!cases/.gitkeep
+reports/
+
+# Evidencia: solo se versionan las muestras públicas documentadas
+data/samples/*.evtx
+!data/samples/README.md
