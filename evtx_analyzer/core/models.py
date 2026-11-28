@@ -44,6 +44,8 @@ class EventCategory(str, Enum):
     GROUP_MANAGEMENT = "Gestión de grupos"
     ANTI_FORENSICS = "Antiforense"
     PERSISTENCE = "Persistencia / Servicios"
+    LATERAL_MOVEMENT = "Movimiento lateral"
+    ANOMALY = "Anomalías"
     SYSTEM = "Sistema"
     OTHER = "Otros"
 

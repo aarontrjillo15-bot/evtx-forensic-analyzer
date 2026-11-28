@@ -52,6 +52,11 @@ _DEFINITIONS: tuple[EventDefinition, ...] = (
     EventDefinition(4647, "Cierre de sesión iniciado por el usuario", EventCategory.SESSION,
                     Severity.INFO, SECURITY, PROV_SECURITY,
                     "Logoff explícito del usuario en sesiones interactivas."),
+    EventDefinition(4648, "Inicio de sesión con credenciales explícitas",
+                    EventCategory.AUTHENTICATION, Severity.LOW, SECURITY, PROV_SECURITY,
+                    "Un proceso usó credenciales distintas a las de la sesión (RunAs, "
+                    "net use /user, PsExec -u). Hacia equipos remotos indica movimiento lateral.",
+                    "T1021 - Remote Services"),
     EventDefinition(4672, "Privilegios especiales asignados al nuevo inicio de sesión",
                     EventCategory.PRIVILEGE, Severity.LOW, SECURITY, PROV_SECURITY,
                     "Sesión con privilegios administrativos (SeDebugPrivilege, etc.).",
@@ -104,7 +109,7 @@ _DEFINITIONS: tuple[EventDefinition, ...] = (
 EVENT_CATALOG: dict[int, EventDefinition] = {d.event_id: d for d in _DEFINITIONS}
 
 #: Conjuntos útiles para filtros rápidos en el parser.
-AUTH_EVENTS = frozenset({4624, 4625, 4634, 4647, 4672})
+AUTH_EVENTS = frozenset({4624, 4625, 4634, 4647, 4648, 4672})
 ACCOUNT_EVENTS = frozenset({4720, 4722, 4724, 4726, 4728, 4732})
 ANTIFORENSIC_EVENTS = frozenset({1102, 104})
 SERVICE_EVENTS = frozenset({4697, 7045})

@@ -51,6 +51,8 @@ SUSPICIOUS_SERVICE_PATTERNS = [
         r"-enc(odedcommand)?\s|frombase64string|iex\s*\(|downloadstring",
         r"\\\\[^\\]+\\(admin|c|ipc)\$",
         r"%comspec%",
+        # Herramientas antiforenses de borrado seguro / limpieza de rastros
+        r"bcwipe|sdelete|eraser|ccleaner|privazer|timestomp|wevtutil\s+cl",
     )
 ]
 
@@ -144,6 +146,15 @@ def _i4647(ev):
     return f"{_user(ev) or 'El usuario'} cerró su sesión voluntariamente (LogonID {ev.get_field('TargetLogonId', '?')})."
 
 
+def _i4648(ev):
+    server = ev.get_field("TargetServerName")
+    where = f" hacia {server}" if server and server.lower() not in ("localhost", "-") else ""
+    proc = ev.get_field("ProcessName")
+    via = f" mediante {proc}" if proc and proc != "-" else ""
+    return (f"{_actor(ev)} usó credenciales explícitas de {_user(ev) or '?'}"
+            f"{where}{via}{_origin(ev)}.")
+
+
 def _i4672(ev):
     privs = " ".join(ev.get_field("PrivilegeList").split())
     return f"Sesión de {_actor(ev)} recibió privilegios especiales: {privs or 'no detallados'}."
@@ -182,7 +193,7 @@ def _service(ev):
 
 
 _TEMPLATES: dict[int, Callable[["EvtxEvent"], str]] = {
-    4624: _i4624, 4625: _i4625, 4634: _i4634, 4647: _i4647, 4672: _i4672,
+    4624: _i4624, 4625: _i4625, 4634: _i4634, 4647: _i4647, 4648: _i4648, 4672: _i4672,
     4720: _account("creó"), 4722: _account("habilitó"),
     4724: _account("restableció la contraseña de"), 4726: _account("eliminó"),
     4728: _group("global"), 4732: _group("local"),
