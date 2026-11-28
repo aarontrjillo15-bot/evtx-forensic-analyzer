@@ -64,8 +64,9 @@ LIBRARIES = (
 METHODOLOGY = (
     ("Recolección", "Etapas 1-3",
      "Registro del caso, identificación de cada archivo .evtx (cabecera, versión, banderas) y "
-     "cálculo de hashes MD5, SHA-1 y SHA-256 antes de cualquier procesamiento (ISO/IEC 27037, "
-     "cl. 7.1). La evidencia se abre siempre en modo de solo lectura."),
+     "cálculo de hashes MD5, SHA-1 y SHA-256 antes de cualquier procesamiento (procesos de "
+     "identificación, adquisición y preservación de ISO/IEC 27037). La evidencia se abre "
+     "siempre en modo de solo lectura."),
     ("Examen", "Etapa 4",
      "Lectura completa de los registros con python-evtx, normalización de campos y unificación "
      "en una línea de tiempo UTC. Los errores de lectura se contabilizan y se reportan."),
@@ -164,7 +165,7 @@ def _s1_case(case: Case) -> dict:
         state = "Sin evidencias registradas."
     elif preserved and chain_ok:
         state = ("Preservada: los hashes PRE y POST coinciden y la cadena de custodia es "
-                 "consistente (ISO/IEC 27037, cl. 5.4 y 7.1.3).")
+                 "consistente (preservación y cadena de custodia según ISO/IEC 27037).")
     elif not chain_ok:
         state = f"Cadena de custodia inconsistente a partir de la entrada {broken_at}."
     else:
