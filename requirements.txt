@@ -11,10 +11,6 @@ lxml>=5.2.0               # Procesamiento rápido y seguro del XML de cada regis
 customtkinter>=5.2.2      # GUI moderna sobre Tkinter
 tkinterdnd2>=0.4.2        # Arrastrar y soltar archivos .evtx (opcional: sin él se usa el explorador)
 
-# --- Etapa 5: hallazgos, estadísticas y evidencia gráfica ---
-pandas>=2.2.0             # Agregaciones, líneas de tiempo y estadísticas
-matplotlib>=3.8.0         # Gráficos embebidos en GUI e informe
-
 # --- Etapa 6: generación del informe ---
 Jinja2>=3.1.4             # Plantillas del informe HTML interactivo
 reportlab>=4.2.0          # Informe PDF profesional (sin dependencias nativas en Windows)

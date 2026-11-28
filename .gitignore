@@ -7,8 +7,18 @@ venv/
 build/
 dist/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 .coverage
+coverage.xml
 htmlcov/
+.env
+
+# Registros y temporales generados por la herramienta
+*.log
+logs/
+*.tmp
+preview_CASO-*.html
 
 # IDE / SO
 .vscode/
@@ -21,6 +31,9 @@ cases/*
 !cases/.gitkeep
 reports/
 
-# Evidencia: solo se versionan las muestras públicas documentadas
-data/samples/*.evtx
+# Evidencia: nunca versionar .evtx reales. Solo se versionan las muestras públicas
+# documentadas (con origen, licencia y SHA-256) en tests/fixtures/README.md.
+*.evtx
+!tests/fixtures/*.evtx
+data/samples/*
 !data/samples/README.md
