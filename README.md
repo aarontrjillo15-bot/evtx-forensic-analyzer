@@ -8,12 +8,13 @@ la estructura de informe pericial de la norma **UNE 197010:2015**.
 > **Versión 1.0.0 (estable).** Gestión de casos con cadena de custodia, verificación
 > criptográfica PRE/POST, parser EVTX en streaming, motor de correlación MITRE ATT&CK, interfaz
 > gráfica (modo oscuro y claro) e informe técnico pericial en HTML, PDF, JSON y CSV.
-> 146 pruebas automatizadas.
+> 147 pruebas automatizadas.
 
 | Dashboard (modo oscuro) | Dashboard (modo claro) |
 |---|---|
 | ![Dashboard oscuro](docs/screenshots/03_dashboard.png) | ![Dashboard claro](docs/screenshots/10_claro_dashboard.png) |
 
+**Descarga:** [EVTX-Forensic-Analyzer.exe para Windows](https://github.com/aarontrjillo15-bot/evtx-forensic-analyzer/releases) ·
 **Documentación:** [Manual de usuario](docs/USER_GUIDE.md) ·
 [Guion de demostración](docs/GUION_DEMO.md) ·
 [Muestras de prueba](tests/fixtures/README.md)
@@ -26,7 +27,7 @@ la estructura de informe pericial de la norma **UNE 197010:2015**.
 4. [Estándares forenses implementados](#estándares-forenses-implementados)
 5. [Event IDs soportados](#event-ids-soportados)
 6. [Reglas de detección](#reglas-de-detección-mitre-attck)
-7. [Instalación](#instalación)
+7. [Descarga directa (Windows)](#descarga-directa-windows) · [Instalación](#instalación)
 8. [Ejecución: interfaz gráfica](#ejecución-interfaz-gráfica)
 9. [Ejecución: consola](#ejecución-consola)
 10. [Informe pericial (UNE 197010)](#informe-pericial-une-197010)
@@ -199,6 +200,29 @@ horario laboral de 07:00 a 19:00, de lunes a viernes, en hora local UTC-5 (confi
 | AN-002 | Cuenta renombrada (un SID con varios nombres) | T1036 |
 
 
+## Descarga directa (Windows)
+
+La forma más rápida de usar la herramienta en Windows 10/11 es el ejecutable precompilado, que
+no requiere instalar Python:
+
+1. Abre la sección de
+   [**Releases**](https://github.com/aarontrjillo15-bot/evtx-forensic-analyzer/releases) y
+   descarga `EVTX-Forensic-Analyzer.exe` de la versión más reciente.
+2. Verifica su integridad comparando el SHA-256 con el publicado en la Release (y en
+   `SHA256SUMS.txt`):
+
+   ```powershell
+   Get-FileHash -Algorithm SHA256 .\EVTX-Forensic-Analyzer.exe
+   ```
+
+3. Ejecútalo con doble clic. Los casos se guardan en la carpeta `cases\` junto al lugar desde
+   el que se ejecuta. Windows SmartScreen puede advertir que el archivo no está firmado: elige
+   *Más información → Ejecutar de todas formas* solo si el hash coincide.
+
+Cada Release se compila automáticamente en GitHub Actions (`windows-latest`) al publicar un tag
+de versión, después de ejecutar la suite completa de pruebas
+([`.github/workflows/release.yml`](.github/workflows/release.yml)).
+
 ## Instalación
 
 Requisitos: **Python 3.10 o superior** (probado con 3.12 y 3.13) en Windows 10/11 o Linux.
@@ -249,6 +273,17 @@ Las carpetas `build/` y `dist/` no se versionan. PyInstaller no compila de forma
 > automáticamente `TCL_LIBRARY` y `TK_LIBRARY` apuntando a `<sys.base_prefix>\tcl\tcl8.x` y
 > `tk8.x` si no están definidas, lo que evita el error *"Can't find a usable init.tcl"* al
 > usar entornos virtuales o ciertas terminales.
+
+#### Publicar una versión
+
+Las notas de cada versión viven en `docs/releases/<tag>.md`. Al subir un tag que coincida con
+`evtx_analyzer.__version__`, GitHub Actions ejecuta las pruebas, compila el `.exe` y crea la
+Release con el ejecutable, `SHA256SUMS.txt` y esas notas:
+
+```bash
+git tag -a v1.0.0 -m "EVTX Forensic Analyzer 1.0.0"
+git push origin v1.0.0
+```
 
 ### Como paquete (opcional)
 
@@ -382,7 +417,7 @@ pytest                                  # Windows / Linux con escritorio
 xvfb-run -a pytest                      # Linux sin pantalla (incluye las pruebas de la GUI)
 ```
 
-Las 146 pruebas cubren el núcleo forense, el parser con las muestras reales, cada detector
+Las 147 pruebas cubren el núcleo forense, el parser con las muestras reales, cada detector
 con escenarios de ataque sintéticos, el controlador, la GUI (prueba de humo y cambio de tema),
 los cuatro formatos del informe y la consola. `pyproject.toml` convierte cualquier advertencia
 en error (`filterwarnings = ["error"]`), así que la suite pasa **sin advertencias**. Sin
@@ -406,8 +441,9 @@ evtx-forensic-analyzer/
 │   └── reporting/              # Generador de informes UNE 197010: modelo, HTML, PDF, JSON, CSV
 ├── tests/                      # Pruebas (pytest) y fixtures/ con muestras .evtx documentadas
 ├── evtx_analyzer.spec          # Especificación de PyInstaller (ejecutable .exe)
+├── .github/workflows/          # release.yml: compila el .exe y publica la Release al crear un tag
 ├── tools/                      # build_exe.py (compilación del .exe) y generador de capturas
-├── docs/                       # Manual de usuario, guion de demostración y capturas
+├── docs/                       # Manual de usuario, guion de demostración, capturas y notas de versión
 ├── data/samples/               # Lugar para evidencias propias (no versionadas)
 └── cases/                      # Casos generados localmente (no versionados)
 ```

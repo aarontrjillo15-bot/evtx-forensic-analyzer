@@ -1,0 +1,108 @@
+# Publica una Release con el ejecutable de Windows al crear un tag de versión (p. ej. v1.0.0).
+#   git tag -a v1.0.0 -m "EVTX Forensic Analyzer 1.0.0" && git push origin v1.0.0
+# El texto de la Release se toma de docs/releases/<tag>.md (si existe) y se le añaden el
+# SHA-256 del ejecutable y el commit compilado.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag existente a compilar y publicar (p. ej. v1.0.0)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  windows-exe:
+    name: Compilar EVTX-Forensic-Analyzer.exe
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      PYTHONUTF8: "1"
+    steps:
+      - name: Obtener el código del tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+
+      - name: Verificar que la versión coincide con el tag
+        shell: pwsh
+        run: |
+          $version = python -c "import evtx_analyzer; print(evtx_analyzer.__version__)"
+          if ("v$version" -ne $env:TAG) {
+            Write-Error "El tag $env:TAG no coincide con la versión del paquete ($version)."
+            exit 1
+          }
+
+      - name: Ejecutar las pruebas
+        run: python -m pytest -q -p no:cacheprovider
+
+      - name: Compilar el ejecutable
+        run: python tools/build_exe.py
+
+      - name: Calcular el hash de integridad
+        shell: pwsh
+        run: |
+          $exe = "dist/EVTX-Forensic-Analyzer.exe"
+          $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()
+          "$hash  EVTX-Forensic-Analyzer.exe" | Out-File -Encoding ascii dist/SHA256SUMS.txt
+          "EXE_SHA256=$hash" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Write-Host "SHA-256: $hash"
+
+      - name: Preparar el texto de la Release
+        shell: pwsh
+        run: |
+          $notes = "docs/releases/$env:TAG.md"
+          $body = if (Test-Path $notes) { Get-Content -Raw -Encoding utf8 $notes } else { "EVTX Forensic Analyzer $env:TAG" }
+          $size = "{0:N1}" -f ((Get-Item dist/EVTX-Forensic-Analyzer.exe).Length / 1MB)
+          $body += @"
+
+          ---
+
+          ### Verificación del ejecutable
+
+          | Archivo | Tamaño | SHA-256 |
+          |---------|--------|---------|
+          | ``EVTX-Forensic-Analyzer.exe`` | $size MB | ``$env:EXE_SHA256`` |
+
+          Compilado automáticamente en ``windows-latest`` con Python 3.12 y PyInstaller a partir del commit ``$env:GITHUB_SHA``.
+          Comprobación en PowerShell: ``Get-FileHash -Algorithm SHA256 .\EVTX-Forensic-Analyzer.exe``
+          "@
+          $body | Out-File -Encoding utf8 dist/RELEASE_BODY.md
+
+      - name: Publicar la Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: EVTX Forensic Analyzer ${{ env.TAG }}
+          body_path: dist/RELEASE_BODY.md
+          draft: false
+          prerelease: ${{ contains(env.TAG, '-') }}
+          fail_on_unmatched_files: true
+          files: |
+            dist/EVTX-Forensic-Analyzer.exe
+            dist/SHA256SUMS.txt
