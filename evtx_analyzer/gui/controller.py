@@ -120,7 +120,7 @@ class AppController:
         for cb in list(self.listeners):
             cb(what)
 
-    # --- Etapa 1: caso ------------------------------------------------------------------
+    # --- Gestión del caso -----------------------------------------------------------------
     def list_cases(self) -> list[dict]:
         return self.manager.list_cases()
 
@@ -171,7 +171,7 @@ class AppController:
             raise CaseValidationError("Primero cree o abra un caso.")
         return self.case
 
-    # --- Etapas 2 y 3: evidencia + hash PRE --------------------------------------------
+    # --- Evidencia + hash PRE --------------------------------------------------
     def add_evidence(self, path: str, reporter: Optional[Reporter] = None) -> EvidenceItem:
         case = self._require_case()
         path = str(path).strip().strip("{}")  # tkinterdnd2 envuelve rutas con espacios
@@ -194,7 +194,7 @@ class AppController:
         self.result = None
         return item
 
-    # --- Etapas 4 y 5: análisis + hash POST ----------------------------------------------
+    # --- Análisis + hash POST ----------------------------------------------------
     def analyze(self, reporter: Optional[Reporter] = None) -> AnalysisResult:
         case = self._require_case()
         if not case.evidence:
@@ -224,7 +224,7 @@ class AppController:
                         f"{fmt_int(result.summary.total_events)} registros, "
                         f"{len(result.findings)} hallazgos, {total_errors} errores de lectura")
 
-        # Etapa 3 (POST): la evidencia no debe haber cambiado durante el análisis.
+        # Hash POST: la evidencia no debe haber cambiado durante el análisis.
         n = len(case.evidence)
         for idx, item in enumerate(case.evidence):
             def hprog(done, total, _i=idx, _name=item.file_name):
@@ -259,22 +259,46 @@ class AppController:
         self.integrity[evidence_id] = res
         return res
 
-    # --- Etapa 6: informe pericial --------------------------------------------------------
+    # --- Informe pericial (UNE 197010) ----------------------------------------------------
+    def _options_path(self) -> Path:
+        case = self._require_case()
+        return self.manager.case_dir(case.case_number) / "report_options.json"
+
+    def report_options(self):
+        """Datos judiciales del informe guardados para el caso (o los valores por defecto)."""
+        import json
+        from ..reporting import ReportOptions
+        path = self._options_path()
+        if path.is_file():
+            try:
+                return ReportOptions.from_dict(json.loads(path.read_text(encoding="utf-8")))
+            except (OSError, ValueError, TypeError):
+                pass
+        case = self._require_case()
+        return ReportOptions(expediente=case.case_number, requester=case.organization or "")
+
+    def save_report_options(self, options) -> None:
+        import json
+        path = self._options_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(options.to_dict(), ensure_ascii=False, indent=2),
+                        encoding="utf-8")
+
     def report_defaults(self) -> dict[str, str]:
         case = self._require_case()
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M")
         return {"out_dir": str(self.manager.reports_dir(case).resolve()),
                 "basename": f"Informe_{case.case_number}_{stamp}"}
 
-    def build_report(self) -> dict:
+    def build_report(self, options=None) -> dict:
         from ..reporting import build_report
         case = self._require_case()
         if self.result is None:
             raise CaseValidationError("Ejecute el análisis antes de generar el informe pericial.")
-        return build_report(case, self.result)
+        return build_report(case, self.result, options or self.report_options())
 
     def generate_report(self, formats: list[str], out_dir: str, basename: str,
-                        reporter: Optional[Reporter] = None) -> list:
+                        reporter: Optional[Reporter] = None, options=None) -> list:
         """Genera el informe en los formatos pedidos y lo registra en la cadena de custodia."""
         from ..reporting import generate_reports
         formats = [f for f in formats if f]
@@ -285,8 +309,10 @@ class AppController:
             raise CaseValidationError("El nombre del archivo está vacío o contiene caracteres "
                                       "no permitidos.")
         if reporter:
-            reporter.progress(0.05, "Construyendo las 10 secciones del informe pericial")
-        report = self.build_report()
+            reporter.progress(0.05, "Construyendo las 11 secciones del informe pericial")
+        if options is not None:
+            self.save_report_options(options)
+        report = self.build_report(options)
         files = []
         for i, fmt in enumerate(formats):
             if reporter:
@@ -303,12 +329,12 @@ class AppController:
             reporter.progress(1.0, "Informe generado")
         return files
 
-    def preview_report(self) -> Path:
+    def preview_report(self, options=None) -> Path:
         """HTML temporal para previsualizar (no se registra en la custodia)."""
         import tempfile
         from ..reporting import export_html
         target = Path(tempfile.gettempdir()) / f"preview_{self._require_case().case_number}.html"
-        return export_html(self.build_report(), target).path
+        return export_html(self.build_report(options), target).path
 
     # --- consultas para las vistas ----------------------------------------------------------
     @property

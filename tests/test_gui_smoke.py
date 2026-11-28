@@ -106,6 +106,10 @@ def test_report_dialog_after_analysis(tmp_path):
         dlg = a.report_dialog
         assert dlg.selected_formats() == ["html", "pdf"]
         assert dlg.basename.get().startswith("Informe_CASO-2026-0300")
+        assert dlg.judicial_entries["expediente"].get() == "CASO-2026-0300"
+        assert dlg.judicial_entries["city"].get() == "Penonomé"
+        dlg.judicial_entries["expediente"].set("EXP-77-2026")
+        assert dlg.collect_options().expediente == "EXP-77-2026"
         dlg.destroy()
     finally:
         a.destroy()

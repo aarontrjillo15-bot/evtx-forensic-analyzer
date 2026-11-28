@@ -1,4 +1,4 @@
-"""Modal "Generar informe pericial" (Etapa 6): formatos, ruta de guardado y previsualización."""
+"""Modal "Generar informe pericial": datos judiciales, formatos, ruta de guardado y vista previa."""
 
 from __future__ import annotations
 
@@ -19,15 +19,24 @@ FORMAT_OPTIONS = (
     ("html", "HTML", "Informe interactivo, responsive e imprimible a PDF desde el navegador"),
     ("pdf", "PDF", "Documento pericial nativo con índice, numeración y marcadores"),
     ("json", "JSON", "Modelo completo del informe para interoperabilidad"),
-    ("csv", "CSV", "Tablas de hallazgos, timeline, evidencias, integridad y custodia"),
+    ("csv", "CSV", "Tablas de hallazgos, timeline, custodia, usuario activo y conclusiones"),
 )
 
 SECTION_NAMES = (
-    "Datos del caso y cadena de custodia", "Identificación de evidencias",
-    "Integridad criptográfica PRE/POST", "Entorno y herramientas",
-    "Resumen ejecutivo y dictamen", "Autenticación y cuentas",
-    "Hallazgos y MITRE ATT&CK", "Línea de tiempo forense",
-    "Evaluación antiforense", "Conclusiones y recomendaciones",
+    "Resumen ejecutivo", "Objeto y proposiciones", "Alcance y limitaciones",
+    "Antecedentes del caso", "Fuentes y cadena de custodia", "Metodología y entorno",
+    "Análisis y hallazgos (MITRE)", "Línea de tiempo forense", "Conclusiones periciales",
+    "Recomendaciones", "Anexos y glosario",
+)
+
+# (campo de ReportOptions, etiqueta) para el encabezado judicial del informe.
+JUDICIAL_FIELDS = (
+    ("authority", "Autoridad destinataria"),
+    ("expediente", "Expediente / código del caso"),
+    ("requester", "Entidad solicitante"),
+    ("city", "Lugar de firma"),
+    ("expert_id", "Cédula del perito (opcional)"),
+    ("expert_license", "Idoneidad / registro (opcional)"),
 )
 
 
@@ -69,12 +78,23 @@ class ReportDialog(ctk.CTkToplevel):
         ctk.CTkLabel(names, text="Informe pericial forense", font=T.font(17, "bold"),
                      text_color=T.TEXT, anchor="w").pack(anchor="w")
         case = self.ctl.case
-        ctk.CTkLabel(names, text=f"Etapa 6 · {case.case_number} · 10 secciones · "
+        ctk.CTkLabel(names, text=f"{case.case_number} · UNE 197010 · {len(SECTION_NAMES)} secciones · "
                      f"{len(self.ctl.result.findings)} hallazgos", font=T.font(12),
                      text_color=T.TEXT_MUTED, anchor="w").pack(anchor="w")
 
         body = ctk.CTkFrame(wrap, fg_color="transparent")
         body.pack(fill="both", expand=True, pady=(18, 0))
+        judicial = ctk.CTkFrame(body, fg_color="transparent", width=300)
+        judicial.pack(side="left", fill="y", padx=(0, 18))
+        ctk.CTkLabel(judicial, text="Datos judiciales", font=T.font(12, "bold"),
+                     text_color=T.TEXT_MUTED, anchor="w").pack(anchor="w", pady=(0, 2))
+        self.options = self.ctl.report_options()
+        self.judicial_entries: dict[str, LabeledEntry] = {}
+        for key, label in JUDICIAL_FIELDS:
+            entry = LabeledEntry(judicial, label)
+            entry.set(getattr(self.options, key) or "")
+            entry.pack(fill="x", pady=(6, 0))
+            self.judicial_entries[key] = entry
         left = ctk.CTkFrame(body, fg_color="transparent", width=380)
         left.pack(side="left", fill="y")
         right = ctk.CTkFrame(body, fg_color=T.SURFACE_ALT, corner_radius=10, width=250)
@@ -136,6 +156,18 @@ class ReportDialog(ctk.CTkToplevel):
         self.after(80, self._grab)
 
     # --- acciones ----------------------------------------------------------------------
+    def collect_options(self):
+        """ReportOptions con los datos judiciales escritos en el formulario."""
+        from ..reporting import ReportOptions
+        data = self.options.to_dict()
+        for key, entry in self.judicial_entries.items():
+            data[key] = entry.get().strip()
+        defaults = ReportOptions()
+        for key in ("authority", "city"):
+            data[key] = data[key] or getattr(defaults, key)
+        data["expediente"] = data["expediente"] or self.ctl.case.case_number
+        return ReportOptions.from_dict(data)
+
     def selected_formats(self) -> list[str]:
         return [k for k, v in self.format_vars.items() if v.get()]
 
@@ -150,12 +182,14 @@ class ReportDialog(ctk.CTkToplevel):
         def done(path):
             open_path(path)
             self.app.toast("Vista previa abierta en el navegador", "info")
-        self.app.run_task("preview", lambda rep: self.ctl.preview_report(), on_done=done,
+        options = self.collect_options()
+        self.app.run_task("preview", lambda rep: self.ctl.preview_report(options), on_done=done,
                           start_message="Preparando vista previa del informe...")
 
     def _generate(self) -> None:
         formats, out_dir, base = self.selected_formats(), self.out_dir.get().strip(), self.basename.get()
         open_after = self.open_after.get()
+        options = self.collect_options()
 
         def done(files):
             names = "\n".join(f"• {f.path.name}  (SHA-256 {f.sha256[:16]}…)" for f in files)
@@ -165,7 +199,8 @@ class ReportDialog(ctk.CTkToplevel):
             if open_after:
                 open_path(out_dir)
 
-        if self.app.run_task("report", lambda rep: self.ctl.generate_report(formats, out_dir, base, rep),
+        if self.app.run_task("report", lambda rep: self.ctl.generate_report(formats, out_dir, base, rep,
+                                                                     options),
                              on_done=done, start_message="Generando informe pericial..."):
             self.destroy()
 
