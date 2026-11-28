@@ -150,10 +150,12 @@ WIN-03DLIIOFRRA\fsir* (T1136.001) y altas de `fsir` y `archir` en *Administrator
 1. Pulsa **Generar informe pericial** (barra lateral) o **⎙ Generar informe** (dashboard).
    Ambos se habilitan cuando el caso ya fue analizado.
 2. En el modal:
-   * completa los **datos judiciales**: autoridad destinataria (por defecto, *Autoridad
-     Judicial / Ministerio Público de la República de Panamá*), expediente, entidad
-     solicitante, lugar de firma (por defecto, *Penonomé*) y, si corresponde, cédula e
-     idoneidad del perito. Se guardan con el caso (`report_options.json`);
+   * revisa los **datos del encargo**, todos opcionales: autoridad destinataria, expediente o
+     causa, entidad solicitante, localidad de emisión, documento y registro profesional del
+     perito, y la **hora local** del informe como desfase respecto de UTC (p. ej., `-5`). La
+     autoridad, el expediente y la localidad se toman de los datos del caso y, si los cambias
+     aquí, se actualizan en el caso. Si los dejas vacíos, el informe usa un encabezado pericial
+     técnico universal;
    * marca los **formatos**: HTML, PDF, JSON y CSV (HTML y PDF vienen seleccionados);
    * elige la **carpeta de destino** (por defecto `cases/<caso>/reports/`) y el **nombre** base;
    * **👁 Previsualizar** abre el HTML en el navegador sin registrarlo;
@@ -166,25 +168,29 @@ WIN-03DLIIOFRRA\fsir* (T1136.001) y altas de `fsir` y `archir` en *Administrator
 
 ![Informe HTML](screenshots/15_informe_html.png)
 
-El informe sigue el modelo de peritaje judicial de la norma **UNE 197010**. Abre con un
-encabezado judicial (expediente, código del informe, autoridad destinataria, comparecencia del
-perito y declaración de imparcialidad bajo juramento) y continúa en **11 secciones**:
+El informe sigue la estructura de **UNE 197010** y no contiene textos ligados a un país. Su
+prioridad es la **cronología rigurosa y la interpretación precisa** de los eventos. Abre con un
+encabezado pericial (código del informe, caso, perito y declaración de imparcialidad; la
+autoridad destinataria y el expediente solo si se indicaron) y continúa en **11 secciones**:
 
-1. Resumen ejecutivo
+1. Resumen ejecutivo (con la cronología esencial de los hechos)
 2. Objeto del peritaje y proposiciones de la prueba
 3. Alcance y limitaciones
 4. Antecedentes del caso
 5. Fuentes de información y cadena de custodia (hashes PRE/POST)
 6. Metodología y entorno técnico (métodos deductivo, analítico y comparativo; herramientas con versión)
 7. Análisis forense detallado y hallazgos (fichas técnicas, usuario activo, MITRE ATT&CK)
-8. Línea de tiempo forense (UTC y hora local UTC-5)
+8. Línea de tiempo forense (UTC, hora local configurable, interpretación, EventRecordID y hallazgo)
 9. Conclusiones periciales (PRIMERA, SEGUNDA... con respuesta SÍ / NO / NO CONSTA)
 10. Recomendaciones de seguridad y mitigación
 11. Anexos y glosario técnico
 
-Cierra con la fórmula pericial (*"Esta es mi fiel y técnica Información Pericial, que someto al
-más ilustrado dictamen de la Autoridad Competente en Penonomé..."*) y la firma del perito. Cada
-página muestra el código del caso y la numeración "Página X de Y". El HTML se puede imprimir a
+Cierra con la fórmula pericial y la firma del perito. Si se indicó una localidad: *"Esta es mi
+fiel y técnica Información Pericial, que someto al más ilustrado dictamen de la Autoridad
+Competente en {localidad}, a los [fecha]..."*; si no, una fórmula técnica estándar (*"Este es mi
+fiel y técnico Informe Pericial, emitido a los [fecha] con base exclusiva en las evidencias y los
+métodos descritos..."*). Cada página muestra el código del informe y la numeración
+"Página X de Y". El HTML se puede imprimir a
 PDF desde el navegador: cada sección empieza en una página nueva.
 
 > Los informes contienen datos del caso: no los subas al repositorio. `.gitignore` excluye

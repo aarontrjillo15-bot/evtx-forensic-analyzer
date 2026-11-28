@@ -7,8 +7,8 @@ la estructura de informe pericial de la norma **UNE 197010:2015**.
 
 > **Versión 1.0.0 (estable).** Gestión de casos con cadena de custodia, verificación
 > criptográfica PRE/POST, parser EVTX en streaming, motor de correlación MITRE ATT&CK, interfaz
-> gráfica (modo oscuro y claro) e informe pericial judicial en HTML, PDF, JSON y CSV.
-> 136 pruebas automatizadas.
+> gráfica (modo oscuro y claro) e informe técnico pericial en HTML, PDF, JSON y CSV.
+> 142 pruebas automatizadas.
 
 | Dashboard (modo oscuro) | Dashboard (modo claro) |
 |---|---|
@@ -58,7 +58,7 @@ la estructura de informe pericial de la norma **UNE 197010:2015**.
 | **Parser en Streaming** | Lectura de `.evtx` con python-evtx registro a registro, XML seguro (sin XXE), normalización y timeline UTC | `parser/`, `analysis/timeline.py` |
 | **Motor de Correlación MITRE ATT&CK** | Catálogo de Event IDs, sesiones, resolución de SID y 17 detectores correlacionados con técnicas ATT&CK | `analysis/` |
 | **GUI CustomTkinter** | Interfaz multihilo con dashboard, timeline, centro de amenazas, modo oscuro/claro y arrastrar y soltar | `gui/` |
-| **Generador de Informes** | Informe pericial judicial (UNE 197010) en HTML, PDF, JSON y CSV, registrado en la custodia con su SHA-256 | `reporting/` |
+| **Generador de Informes** | Informe técnico pericial (estructura UNE 197010, agnóstico de jurisdicción) centrado en la cronología y la interpretación de los eventos, en HTML, PDF, JSON y CSV, registrado en la custodia con su SHA-256 | `reporting/` |
 
 ## Arquitectura
 
@@ -139,10 +139,10 @@ Decisiones técnicas relevantes:
 
 ### UNE 197010:2015: estructura del informe pericial
 
-El informe sigue el modelo formal de peritaje judicial: encabezado con expediente y autoridad
-destinataria, declaración de imparcialidad bajo juramento, objeto y proposiciones de la prueba,
+El informe sigue la estructura formal de un dictamen pericial, sin textos ligados a un país:
+encabezado con autoridad destinataria y expediente cuando se indican, declaración de imparcialidad bajo juramento, objeto y proposiciones de la prueba,
 alcance y limitaciones, metodología con herramientas y versiones, conclusiones categóricas que
-responden a cada proposición y fórmula pericial de cierre con lugar, fecha y firma.
+responden a cada proposición y fórmula pericial de cierre con localidad (si se indicó), fecha y firma.
 
 ## Event IDs soportados
 
@@ -175,7 +175,8 @@ auditoría) se usan como contexto en la timeline y en la evaluación antiforense
 `ForensicAnalyzer` (`analysis/engine.py`) ejecuta lectura → timeline → SID → sesiones →
 detectores → estadísticas. Los umbrales están en `DetectionConfig` y se documentan en la
 apartado 6.4 del informe. Por defecto: 5 fallos en 10 min; spraying con 4 cuentas en 30 min;
-horario laboral de 07:00 a 19:00, de lunes a viernes, en UTC-5.
+horario laboral de 07:00 a 19:00, de lunes a viernes, en hora local UTC-5 (configurable en
+`DetectionConfig.utc_offset_hours`).
 
 | Regla | Detección | MITRE ATT&CK |
 |-------|-----------|--------------|
@@ -258,7 +259,7 @@ Flujo típico (detallado en el [Manual de usuario](docs/USER_GUIDE.md)):
 4. **Timeline de eventos**: filtros, paginación e inspector con el XML original.
 5. **Centro de amenazas**: hallazgos con técnica MITRE y *Ver eventos* de respaldo.
 6. **Generar informe pericial**: botón de la barra lateral (sección *Informe*) o del dashboard; el
-   modal pide los datos judiciales (autoridad, expediente, entidad solicitante, lugar).
+   modal permite ajustar los datos del encargo (todos opcionales) y la hora local del informe.
 
 El selector **Oscuro / Claro** de la parte inferior de la barra lateral cambia el tema en
 caliente y recuerda la preferencia (`~/.evtx_forensic_analyzer.json`).
@@ -295,41 +296,57 @@ python main.py informe   --numero CASO-2026-0001 --formatos html,pdf,json,csv
 Códigos de salida: `0` correcto, `1` error (caso inexistente, archivo no EVTX...), `2` la
 evidencia no supera la verificación de integridad.
 
-## Informe pericial (UNE 197010)
+## Informe técnico pericial (UNE 197010)
 
-| Portada judicial (PDF) | Informe HTML |
+| Portada (PDF) | Informe HTML |
 |---|---|
 | ![Portada del informe](docs/screenshots/16_informe_pdf.png) | ![Informe HTML](docs/screenshots/15_informe_html.png) |
 
-**Encabezado judicial:** recuadro con expediente, código del informe (`IPF-<caso>`), fecha,
-perito y entidad solicitante; autoridad destinataria (por defecto, *Autoridad Judicial /
-Ministerio Público de la República de Panamá*), comparecencia del perito y **declaración de
-imparcialidad bajo juramento**. Los datos judiciales se editan en el modal de la GUI y se
-guardan por caso en `cases/<caso>/report_options.json`.
+El objetivo central del informe es presentar una **cronología rigurosa** y una
+**interpretación precisa** de los eventos identificados:
+
+![Cronología esencial de los hechos](docs/screenshots/17_informe_cronologia.png)
+
+* **Cronología esencial de los hechos** al inicio del informe (sección 1): cada hecho en orden
+  temporal estricto, con hora UTC y hora local, su significado en lenguaje natural, la técnica
+  MITRE ATT&CK, la cuenta que lo ejecutó y los EventRecordID que lo respaldan.
+* **Línea de tiempo forense** (sección 8): correlación cronológica estricta de los eventos altos
+  y críticos y de todos los registros que respaldan un hallazgo, con UTC, hora local
+  configurable, interpretación, EventRecordID, archivo de origen y referencia al hallazgo (H-NN).
+* **Matriz de hallazgos** (sección 7): qué significa cada hallazgo, técnica MITRE ATT&CK,
+  usuario activo ejecutor, Event IDs y EventRecordID de respaldo, y cómo **reproducir** la
+  conclusión sobre la evidencia original.
+
+**Plantilla agnóstica de jurisdicción.** La autoridad destinataria, el expediente o causa y la
+localidad de emisión son **opcionales**: se registran al crear el caso (GUI o
+`nuevo-caso --autoridad --expediente --localidad`) y se pueden ajustar en el modal del informe.
+
+| Datos indicados | Encabezado | Fórmula de cierre |
+|-----------------|------------|-------------------|
+| Ninguno | Informe técnico pericial universal: código del informe (`ITP-<caso>`), caso, fecha, perito y declaración de imparcialidad | *"Este es mi fiel y técnico Informe Pericial, emitido a los [fecha] con base exclusiva en las evidencias y los métodos descritos, que someto a la consideración de quien corresponda; y para que conste, firmo: [perito]..."* |
+| Autoridad y expediente | Comparecencia ante la autoridad indicada, con el expediente en el encabezado de cada página | (según la localidad) |
+| Localidad | Localidad junto a la fecha y la firma | *"Esta es mi fiel y técnica Información Pericial, que someto al más ilustrado dictamen de la Autoridad Competente en {localidad}, a los [fecha], y para que conste, firmo: [perito]..."* |
 
 | # | Sección | Contenido |
 |---|---------|-----------|
-| 1 | Resumen ejecutivo | Nivel de compromiso, narrativa, KPIs y respuesta breve a cada proposición |
+| 1 | Resumen ejecutivo | Nivel de compromiso, **cronología esencial de los hechos**, narrativa, KPIs y respuesta breve a cada proposición |
 | 2 | Objeto del peritaje y proposiciones de la prueba | Finalidad del encargo y preguntas técnicas a responder |
 | 3 | Alcance y limitaciones | Qué se examinó y qué no puede afirmarse con estas fuentes |
 | 4 | Antecedentes del caso | Descripción del encargo y sistemas de origen |
 | 5 | Fuentes de información y cadena de custodia | Fichas de evidencia, obtención, hashes MD5 / SHA-1 / SHA-256 PRE vs POST y bitácora encadenada |
 | 6 | Metodología y entorno técnico | Métodos deductivo, analítico y comparativo; fases NIST; herramientas con versión; umbrales; normas |
-| 7 | Análisis forense detallado y hallazgos | Fichas de artefactos, autenticación, **usuario activo** en cada hecho, matriz MITRE ATT&CK, fichas técnicas y evaluación antiforense |
-| 8 | Línea de tiempo forense | Eventos altos y críticos con hora **UTC** y hora local de Panamá (**UTC-5**) |
+| 7 | Análisis forense detallado y hallazgos | Fichas de artefactos, autenticación, **usuario activo** en cada hecho, matriz MITRE ATT&CK con significado y respaldo, fichas técnicas reproducibles y evaluación antiforense |
+| 8 | Línea de tiempo forense | Correlación cronológica con hora **UTC** y **hora local configurable**, interpretación, EventRecordID y hallazgo asociado |
 | 9 | Conclusiones periciales | PRIMERA, SEGUNDA...: respuesta categórica (SÍ / NO / NO CONSTA) a cada proposición, con su fundamento y fórmula de cierre firmada |
 | 10 | Recomendaciones de seguridad y mitigación | Medidas priorizadas vinculadas a los hallazgos |
 | 11 | Anexos y glosario técnico | Glosario, catálogo de Event IDs, SID resueltos y sesiones privilegiadas o remotas |
 
-Fórmula de cierre: *"Esta es mi fiel y técnica Información Pericial, que someto al más
-ilustrado dictamen de la Autoridad Competente en Penonomé, a los [fecha], y para que conste,
-firmo: [perito], Perito en Informática Forense."*
-
 * **Estilo editorial**: fondo blanco, tipografía serif, tablas periciales con cabecera gris y
-  el código del caso en el encabezado de cada página, con numeración "Página X de Y".
+  el código del informe (y el expediente, si se indicó) en el encabezado de cada página, con
+  numeración "Página X de Y".
 * **HTML** autocontenido y responsive, con `@media print` (A4, cada sección en página nueva).
   Los datos del registro siempre se escapan: un nombre de usuario malicioso no ejecuta código.
-* **PDF** nativo (ReportLab) con portada judicial, índice con páginas y marcadores.
+* **PDF** nativo (ReportLab) con portada, índice con páginas y marcadores.
 * **JSON** con el modelo completo. **CSV** (`;`, UTF-8 con BOM para Excel) para hallazgos,
   timeline, evidencias, integridad, custodia, cuentas, usuario activo y conclusiones.
 * Cada archivo generado queda en la cadena de custodia con su SHA-256 (`INFORME_GENERADO`).
@@ -343,7 +360,7 @@ pytest                                  # Windows / Linux con escritorio
 xvfb-run -a pytest                      # Linux sin pantalla (incluye las pruebas de la GUI)
 ```
 
-Las 136 pruebas cubren el núcleo forense, el parser con las muestras reales, cada detector
+Las 142 pruebas cubren el núcleo forense, el parser con las muestras reales, cada detector
 con escenarios de ataque sintéticos, el controlador, la GUI (prueba de humo y cambio de tema),
 los cuatro formatos del informe y la consola. `pyproject.toml` convierte cualquier advertencia
 en error (`filterwarnings = ["error"]`), así que la suite pasa **sin advertencias**. Sin

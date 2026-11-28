@@ -13,7 +13,7 @@ Cada bloque indica lo que **se dice** (narración), lo que **se muestra** en pan
 ## Preparación (antes de grabar)
 
 - [ ] Entorno virtual activo y dependencias instaladas (`pip install -r requirements.txt`).
-- [ ] `pytest` en verde (136 pruebas) para mostrarlo si se solicita.
+- [ ] `pytest` en verde (142 pruebas) para mostrarlo si se solicita.
 - [ ] Carpeta `cases/` vacía o con un número de caso nuevo disponible (p. ej., `CASO-2026-0007`).
 - [ ] Copias de trabajo de las muestras en una carpeta visible, p. ej. `C:\evidencias\`.
 - [ ] Aplicación en **modo oscuro** al iniciar; resolución 1440×900 o superior; zoom del
@@ -43,7 +43,7 @@ después la aplicación abierta en *Caso y evidencias*.
 > La herramienta se apoya en dos normas. **ISO/IEC 27037** guía la identificación, adquisición y
 > preservación de la evidencia y la cadena de custodia. **NIST SP 800-86** define las cuatro
 > fases del proceso: recolección, examen, análisis y reporte. Y el informe sigue la estructura
-> de peritaje judicial de **UNE 197010**. La herramienta se organiza en seis componentes:
+> de dictamen pericial de **UNE 197010**, sin atarse a una jurisdicción. La herramienta se organiza en seis componentes:
 > gestión de casos y custodia, verificación criptográfica, parser en streaming, motor de
 > correlación **MITRE ATT&CK**, interfaz gráfica y generador de informes."
 
@@ -133,13 +133,14 @@ cada afirmación del informe remite a registros concretos (EventRecordID).
 1. **Caso y evidencias → Integridad criptográfica**: *"Evidencia íntegra"* con ✓ en MD5,
    SHA-1 y SHA-256 (PRE = POST). Pulsar **↻ Verificar ahora** para repetirlo en vivo.
 2. Barra lateral: **Generar informe pericial**. En el modal, completar los **datos
-   judiciales** (autoridad destinataria, expediente, entidad solicitante, lugar), marcar
+   del encargo**, todos opcionales (autoridad, expediente, localidad, hora local), marcar
    **HTML** y **PDF** y mostrar la lista de 11 secciones. Pulsar **Generar informe**: el
    diálogo final lista los archivos con su SHA-256.
-3. Abrir el **PDF**: portada judicial (expediente, autoridad, juramento de imparcialidad),
-   índice, sección 5 (hashes PRE/POST y custodia), sección 7 (usuario activo y matriz MITRE)
+3. Abrir el **PDF**: portada (código del informe, declaración de imparcialidad), sección 1
+   con la **cronología esencial de los hechos**, sección 5 (hashes PRE/POST y custodia), sección 7 (usuario activo y matriz MITRE)
    y sección 9 (conclusiones PRIMERA a SEXTA y fórmula de cierre firmada).
-4. Abrir el **HTML**: sección 8 (línea de tiempo en UTC y hora local UTC-5) y mostrar la vista
+4. Abrir el **HTML**: sección 8 (línea de tiempo con UTC, hora local, EventRecordID y hallazgo
+   asociado) y mostrar la vista
    de impresión (`Ctrl+P`): cada sección empieza en página nueva y el pie dice "Página X de Y".
 5. Volver a la **cadena de custodia**: entradas `HASH_POST_ANALYSIS` e `INFORME_GENERADO` con
    el SHA-256 de cada informe.
@@ -150,7 +151,11 @@ cada afirmación del informe remite a registros concretos (EventRecordID).
 > coinciden exactamente con los PRE: queda **demostrado que la evidencia no se alteró** durante
 > el procesamiento, que es el requisito central de preservación de la ISO 27037.
 >
-> El informe sigue el modelo de peritaje judicial de **UNE 197010**, en 11 secciones: resumen
+> El informe pone en primer plano la cronología y la interpretación de los eventos: cada hecho
+> aparece en orden temporal, con su significado, su técnica MITRE, quién lo ejecutó y el
+> EventRecordID que permite reproducirlo. Sigue la estructura de **UNE 197010** y es neutral
+> respecto de la jurisdicción: autoridad, expediente y localidad son opcionales. Tiene 11
+> secciones: resumen
 > ejecutivo, objeto y proposiciones de la prueba, alcance y limitaciones, antecedentes, fuentes
 > y cadena de custodia, metodología, análisis y hallazgos, línea de tiempo, conclusiones
 > periciales, recomendaciones y anexos. Las conclusiones responden de forma categórica a cada
@@ -174,7 +179,7 @@ cada afirmación del informe remite a registros concretos (EventRecordID).
 > y el informe queda protegido por su propio hash.
 >
 > En lo técnico: lectura en streaming con python-evtx, XML procesado sin resolver entidades
-> externas, trabajo pesado en hilos secundarios, **136 pruebas automatizadas** y un modo de
+> externas, trabajo pesado en hilos secundarios, **142 pruebas automatizadas** y un modo de
 > consola para ejecución desatendida (`python main.py analizar` e `informe`).
 >
 > Como trabajo futuro: incorporar Sysmon y PowerShell, correlación entre varios equipos y
@@ -193,7 +198,7 @@ cada afirmación del informe remite a registros concretos (EventRecordID).
 | ¿Cómo evita falsos positivos? | Severidad contextual: por ejemplo, un servicio solo es crítico si su binario coincide con patrones sospechosos, y las cuentas de sistema (`S-1-5-18`) se excluyen de ciertas reglas. Los umbrales se documentan en el informe. |
 | ¿Qué pasa si se borró el log? | Los eventos 1102/104 generan un hallazgo crítico (T1070.001); los saltos de EventRecordID y las brechas temporales se reportan en el apartado 7.6 del informe. |
 | ¿Qué limitaciones tiene? | Depende de la política de auditoría del equipo (lo que no se registró no se detecta); analiza Security y System, pero no Sysmon todavía; la hora local de los equipos se normaliza a UTC. |
-| ¿Cómo se verifica que funciona? | 136 pruebas: muestras reales con SHA-256 publicado y escenarios de ataque sintéticos para cada detector (fuerza bruta, spraying, PtH, borrado de log...). |
+| ¿Cómo se verifica que funciona? | 142 pruebas: muestras reales con SHA-256 publicado y escenarios de ataque sintéticos para cada detector (fuerza bruta, spraying, PtH, borrado de log...). |
 
 ## Checklist de grabación (YouTube)
 
