@@ -5,11 +5,12 @@ herramienta desde la consola (automatización, servidores sin escritorio).
 
 Uso:
     python main.py                       # interfaz gráfica
-    python main.py gui --cases-dir D:\casos
+    python main.py gui --cases-dir D:\\casos
     python main.py nuevo-caso --numero CASO-2026-0001 --nombre "..." --investigador "..."
     python main.py registrar --numero CASO-2026-0001 ruta/Security.evtx
     python main.py analizar  --numero CASO-2026-0001 EV-XXXXXXXX
     python main.py verificar --numero CASO-2026-0001 EV-XXXXXXXX
+    python main.py informe   --numero CASO-2026-0001 --formatos html,pdf,json,csv
 """
 
 from __future__ import annotations
@@ -49,6 +50,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--numero", required=True)
     p.add_argument("evidencia_id")
 
+    p = sub.add_parser("informe", help="Etapa 6: análisis completo del caso e informe pericial")
+    p.add_argument("--numero", required=True)
+    p.add_argument("--formatos", default="html,pdf,json,csv",
+                   help="lista separada por comas: html, pdf, json, csv")
+    p.add_argument("--salida", default="", help="carpeta de destino (por defecto, reports/ del caso)")
+    p.add_argument("--nombre", default="", help="nombre base de los archivos")
+
     args = parser.parse_args(argv)
     if args.cmd in (None, "gui"):
         return _launch_gui(args.cases_dir)
@@ -70,6 +78,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  MD5    {pre.md5}\n  SHA-1  {pre.sha1}\n  SHA-256 {pre.sha256}")
     elif args.cmd == "analizar":
         return _analyze(manager, args)
+    elif args.cmd == "informe":
+        return _report(args)
     elif args.cmd == "verificar":
         case = manager.load(args.numero)
         result = manager.verify_evidence(case, args.evidencia_id)
@@ -133,6 +143,23 @@ def _analyze(manager: CaseManager, args) -> int:
     print(f"Timeline CSV: {csv_path}\nResultado JSON: {json_path}")
     print(integrity.verdict)
     return 0 if integrity.is_intact else 2
+
+
+def _report(args) -> int:
+    from evtx_analyzer.gui.controller import AppController
+
+    ctl = AppController(args.cases_dir)
+    case = ctl.open_case(args.numero)
+    print(f"Analizando {len(case.evidence)} evidencia(s) del caso {case.case_number}...")
+    ctl.analyze()
+    defaults = ctl.report_defaults()
+    files = ctl.generate_report([f.strip() for f in args.formatos.split(",")],
+                                args.salida or defaults["out_dir"],
+                                args.nombre or defaults["basename"])
+    for f in files:
+        print(f"  {f.format.upper():<5} {f.path}  SHA-256 {f.sha256}")
+    print(f"Riesgo global: {ctl.result.summary.risk_verdict}")
+    return 0
 
 
 if __name__ == "__main__":
