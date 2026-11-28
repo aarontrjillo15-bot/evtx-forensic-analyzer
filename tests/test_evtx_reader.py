@@ -116,3 +116,23 @@ def test_engine_on_real_fixtures():
     assert not any(f.rule_id == "AF-002" for f in result.findings)  # sin registros faltantes
     assert result.summary.max_severity is Severity.CRITICAL
     assert result.summary.total_events == 2261 + 1601
+
+
+def test_record_progress_and_fetch_xml():
+    from evtx_analyzer.parser.evtx_reader import count_expected_records, fetch_record_xml
+    assert count_expected_records(SYSTEM) == 1601
+    calls = []
+    EvtxReader(SYSTEM, event_ids=[7045]).read_all(record_progress=lambda s, t: calls.append((s, t)))
+    assert calls[0] == (50, 1601) and calls[-1] == (1601, 1601)
+    xml = fetch_record_xml(SECURITY, 1)
+    assert "<EventID" in xml and "4608" in xml and "\n  <System>" in xml
+    assert fetch_record_xml(SECURITY, 999_999) is None
+
+
+def test_engine_record_progress():
+    from evtx_analyzer.analysis.engine import ForensicAnalyzer
+    calls, stages = [], []
+    ForensicAnalyzer().analyze_files([SYSTEM], record_progress=lambda *a: calls.append(a),
+                                     stage=stages.append)
+    assert calls[-1] == (SYSTEM.name, 1601, 1601)
+    assert stages[-1].startswith("Correlacionando")

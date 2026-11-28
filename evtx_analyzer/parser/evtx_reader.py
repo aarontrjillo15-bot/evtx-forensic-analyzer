@@ -33,7 +33,10 @@ from .xml_normalizer import RecordParseError, normalize_record_xml
 
 #: (chunks_procesados, chunks_totales)
 ProgressCallback = Callable[[int, int], None]
+#: (registros_leídos, registros_esperados)
+RecordProgressCallback = Callable[[int, int], None]
 MAX_ERRORS_KEPT = 200
+RECORD_PROGRESS_EVERY = 50
 
 
 class EvtxReadError(Exception):
@@ -63,6 +66,7 @@ class ParseStats:
     chunks_total: int = 0
     chunks_processed: int = 0
     chunks_bad_checksum: list[int] = field(default_factory=list)
+    records_expected: int = 0
     records_seen: int = 0
     records_parsed: int = 0
     records_yielded: int = 0
@@ -130,6 +134,7 @@ class ParseStats:
             "chunks_total": self.chunks_total,
             "chunks_processed": self.chunks_processed,
             "chunks_bad_checksum": list(self.chunks_bad_checksum),
+            "records_expected": self.records_expected,
             "records_seen": self.records_seen,
             "records_parsed": self.records_parsed,
             "records_yielded": self.records_yielded,
@@ -222,16 +227,29 @@ class EvtxReader:
         self.stats.header_dirty = header.is_dirty
 
     def iter_events(self, progress: Optional[ProgressCallback] = None,
-                    cancel_flag: Optional[Callable[[], bool]] = None) -> Iterator[EvtxEvent]:
-        """Genera los eventos del archivo en el orden físico de los chunks."""
+                    cancel_flag: Optional[Callable[[], bool]] = None,
+                    record_progress: Optional[RecordProgressCallback] = None,
+                    ) -> Iterator[EvtxEvent]:
+        """Genera los eventos del archivo en el orden físico de los chunks.
+
+        Args:
+            progress: callback por chunk ``(hechos, total)``.
+            cancel_flag: si devuelve ``True`` se lanza ``ParseCancelled``.
+            record_progress: callback cada ``RECORD_PROGRESS_EVERY`` registros
+                ``(leídos, esperados)``; permite mensajes del tipo
+                "Procesando registro 1.500 de 3.862".
+        """
         self._open_check()
         stats = self.stats
         source = self.path.name
+        self._record_progress = record_progress
+        self._cancel_flag = cancel_flag
         t0 = time.perf_counter()
         try:
             with pyevtx.Evtx(str(self.path)) as log:
                 chunks = list(log.chunks())
                 stats.chunks_total = len(chunks)
+                stats.records_expected = _expected_records(chunks)
                 for idx, chunk in enumerate(chunks):
                     if cancel_flag is not None and cancel_flag():
                         raise ParseCancelled(f"Lectura cancelada en el chunk {idx}")
@@ -245,6 +263,8 @@ class EvtxReader:
                     stats.chunks_processed += 1
                     if progress is not None:
                         progress(stats.chunks_processed, stats.chunks_total)
+                if record_progress is not None:
+                    record_progress(stats.records_seen, stats.records_seen)
         except (ParseCancelled, EvtxReadError):
             raise
         except (OSError, ValueError) as exc:
@@ -262,6 +282,12 @@ class EvtxReader:
                 except StopIteration:
                     break
                 stats.records_seen += 1
+                if stats.records_seen % RECORD_PROGRESS_EVERY == 0:
+                    if self._cancel_flag is not None and self._cancel_flag():
+                        raise ParseCancelled(f"Lectura cancelada en el registro {stats.records_seen}")
+                    if self._record_progress is not None:
+                        self._record_progress(stats.records_seen,
+                                              max(stats.records_expected, stats.records_seen))
                 rid, ts, offset = _record_header(record)
                 try:
                     ev = normalize_record_xml(record.xml(), source, self.keep_xml,
@@ -274,15 +300,64 @@ class EvtxReader:
                 if self._wanted(ev):
                     stats.records_yielded += 1
                     yield ev
+        except ParseCancelled:
+            raise
         except Exception as exc:  # chunk ilegible: se documenta y se sigue
             stats._error(ParseError(idx, None, None, f"Chunk dañado: {type(exc).__name__}: {exc}"))
 
     def read_all(self, progress: Optional[ProgressCallback] = None,
-                 cancel_flag: Optional[Callable[[], bool]] = None) -> list[EvtxEvent]:
+                 cancel_flag: Optional[Callable[[], bool]] = None,
+                 record_progress: Optional[RecordProgressCallback] = None) -> list[EvtxEvent]:
         """Lee todos los eventos (filtrados) y los devuelve ordenados por tiempo."""
-        events = list(self.iter_events(progress, cancel_flag))
+        events = list(self.iter_events(progress, cancel_flag, record_progress))
         events.sort(key=lambda e: (e.timestamp, e.record_id))
         return events
+
+
+def _expected_records(chunks) -> int:
+    """Registros declarados en las cabeceras de los chunks (para el progreso)."""
+    total = 0
+    for chunk in chunks:
+        try:
+            first, last = chunk.log_first_record_number(), chunk.log_last_record_number()
+            if last >= first:
+                total += last - first + 1
+        except Exception:
+            continue
+    return total
+
+
+def count_expected_records(file_path: str | os.PathLike) -> int:
+    """Lectura rápida (solo cabeceras) del número de registros de un .evtx."""
+    try:
+        with pyevtx.Evtx(str(file_path)) as log:
+            return _expected_records(log.chunks())
+    except Exception:
+        return 0
+
+
+def fetch_record_xml(file_path: str | os.PathLike, record_id: int,
+                     pretty: bool = True) -> Optional[str]:
+    """Recupera bajo demanda el XML original de un registro (inspector de la GUI).
+
+    Evita guardar el XML de todos los eventos en memoria: se relee solo el
+    registro solicitado, en modo solo lectura.
+    """
+    with pyevtx.Evtx(str(file_path)) as log:
+        record = log.get_record(int(record_id))
+        if record is None:
+            return None
+        xml = record.xml()
+    if not pretty:
+        return xml
+    try:
+        from lxml import etree
+        parser = etree.XMLParser(resolve_entities=False, no_network=True,
+                                 remove_blank_text=True, recover=True)
+        root = etree.fromstring(xml.encode("utf-8"), parser=parser)
+        return etree.tostring(root, pretty_print=True, encoding="unicode")
+    except Exception:
+        return xml
 
 
 def _record_header(record) -> tuple[Optional[int], Optional[datetime], Optional[int]]:
@@ -303,6 +378,7 @@ def read_evtx(file_path: str | os.PathLike, **kwargs) -> tuple[list[EvtxEvent], 
     """Atajo: lee un archivo y devuelve ``(eventos_ordenados, estadísticas)``."""
     progress = kwargs.pop("progress", None)
     cancel_flag = kwargs.pop("cancel_flag", None)
+    record_progress = kwargs.pop("record_progress", None)
     reader = EvtxReader(file_path, **kwargs)
-    events = reader.read_all(progress, cancel_flag)
+    events = reader.read_all(progress, cancel_flag, record_progress)
     return events, reader.stats

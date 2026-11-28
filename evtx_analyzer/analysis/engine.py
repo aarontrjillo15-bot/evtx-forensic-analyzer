@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Iterable, Optional, Sequence
 
 from ..core.models import EvtxEvent, Finding, Severity
-from ..parser.evtx_reader import EvtxReader, ParseStats
+from ..parser.evtx_reader import EvtxReader, ParseStats, count_expected_records
 from .detectors import DetectionConfig, DetectionContext, Detector, run_detectors
 from .sessions import LogonSession, build_sessions
 from .sid_resolver import SidResolver
@@ -28,6 +28,8 @@ from .timeline import Timeline
 
 #: (archivo_actual, índice, total_archivos, chunks_hechos, chunks_totales)
 FileProgress = Callable[[str, int, int, int, int], None]
+#: (archivo_actual, registros_leídos_total, registros_esperados_total)
+RecordProgress = Callable[[str, int, int], None]
 
 
 @dataclass
@@ -92,18 +94,37 @@ class ForensicAnalyzer:
 
     def analyze_files(self, paths: Sequence[str | os.PathLike],
                       progress: Optional[FileProgress] = None,
-                      cancel_flag: Optional[Callable[[], bool]] = None) -> AnalysisResult:
-        """Lee uno o varios .evtx (todos sus registros) y ejecuta el análisis completo."""
+                      cancel_flag: Optional[Callable[[], bool]] = None,
+                      record_progress: Optional[RecordProgress] = None,
+                      stage: Optional[Callable[[str], None]] = None) -> AnalysisResult:
+        """Lee uno o varios .evtx (todos sus registros) y ejecuta el análisis completo.
+
+        Args:
+            progress: por chunk ``(archivo, índice, n_archivos, chunks, total_chunks)``.
+            record_progress: global ``(archivo, registros_leídos, registros_esperados)``.
+            stage: notifica la etapa actual ("Correlacionando eventos...").
+        """
         events: list[EvtxEvent] = []
         stats: list[ParseStats] = []
         total = len(paths)
+        expected = sum(count_expected_records(p) for p in paths) if record_progress else 0
+        done_before = 0
         for idx, path in enumerate(paths):
             reader = EvtxReader(path)
+            name = os.path.basename(str(path))
+            if stage is not None:
+                stage(f"Leyendo {name} ({idx + 1}/{total})")
             cb = None
             if progress is not None:
-                name = os.path.basename(str(path))
                 cb = (lambda d, t, _n=name, _i=idx: progress(_n, _i, total, d, t))
-            events.extend(reader.iter_events(cb, cancel_flag))
+            rcb = None
+            if record_progress is not None:
+                rcb = (lambda seen, _exp, _n=name, _b=done_before:
+                       record_progress(_n, _b + seen, max(expected, _b + seen)))
+            events.extend(reader.iter_events(cb, cancel_flag, rcb))
             stats.append(reader.stats)
+            done_before += reader.stats.records_seen
+        if stage is not None:
+            stage("Correlacionando eventos y ejecutando detectores")
         complete = all(s.records_failed == 0 for s in stats)
         return self.analyze_events(events, complete=complete, parse_stats=stats)
