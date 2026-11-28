@@ -4,7 +4,7 @@ Herramienta forense de escritorio en Python para el análisis de registros de
 eventos de Windows (`.evtx`). Proyecto semestral de **Ciberinformática**
 (Prof. Rafael Vejarano, UTP), alineado con **ISO/IEC 27037** y **NIST SP 800-86**.
 
-> Estado: **Fase 3 de 6** (núcleo forense, parser EVTX, timeline y motor de hallazgos).
+> Estado: **Fase 4 de 6** (núcleo forense, parser EVTX, motor de hallazgos e interfaz gráfica).
 
 ## Arquitectura (6 etapas)
 
@@ -27,11 +27,12 @@ evtx-forensic-analyzer/
 │   ├── core/                   # Caso, evidencia, hashes, modelo de eventos, catálogo
 │   ├── parser/                 # Lectura de .evtx con python-evtx
 │   ├── analysis/               # Detectores y estadísticas
-│   ├── gui/                    # Interfaz CustomTkinter multihilo
+│   ├── gui/                    # Interfaz CustomTkinter multihilo (app, vistas, controlador)
 │   └── reporting/templates/    # Plantillas del informe
 ├── tests/                      # Pruebas unitarias (pytest)
 ├── data/samples/               # Evidencias de prueba documentadas
 ├── cases/                      # Casos generados (no versionados)
+├── tools/                      # Utilidades (generación de capturas)
 └── docs/                       # Manuales y capturas
 ```
 
@@ -44,10 +45,41 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
+> En Linux, la interfaz necesita Tk del sistema (`sudo apt install python3-tk`); en Windows
+> ya viene incluido con Python.
+>
 > Usa siempre un entorno virtual: algunas distribuciones Linux traen un `setuptools` de sistema
 > que no puede compilar la dependencia `hexdump` de python-evtx.
 
-## Uso rápido (CLI, hasta que llegue la GUI en la Fase 4)
+## Interfaz gráfica (Fase 4)
+
+```bash
+python main.py            # abre la aplicación de escritorio
+```
+
+| Caso, evidencias e integridad | Dashboard ejecutivo |
+|---|---|
+| ![Caso](docs/screenshots/04_caso_integridad.png) | ![Dashboard](docs/screenshots/03_dashboard.png) |
+| **Timeline con inspector XML** | **Centro de amenazas MITRE ATT&CK** |
+| ![Timeline](docs/screenshots/06_timeline_xml.png) | ![Amenazas](docs/screenshots/07_centro_amenazas.png) |
+
+* **Caso y evidencias**: formulario del caso, apertura de casos existentes, arrastrar y soltar
+  `.evtx`, tarjeta de integridad con MD5/SHA-1/SHA-256 (copiar al portapapeles) y verificación
+  PRE/POST con indicador visual, cadena de custodia encadenada.
+* **Dashboard**: KPIs, medidor de riesgo global, eventos por severidad y categoría, actividad
+  diaria, autenticación y Top 5 de usuarios e IPs.
+* **Timeline**: filtros por texto, Event ID, severidad, cuenta y rango de fechas; paginación
+  (100/250/500 filas) e inspector con detalles, EventData y XML original (leído bajo demanda).
+* **Centro de amenazas**: tarjetas por hallazgo con técnica MITRE, evidencia de respaldo y
+  recomendación; "Ver eventos" abre la timeline con exactamente esos registros.
+* Todo el trabajo pesado corre en hilos secundarios con barra de progreso, mensajes del tipo
+  "Procesando registro 1.500 de 3.862" y botón de cancelar; los errores (archivo corrupto,
+  protegido, datos incompletos) se muestran en diálogos claros.
+
+Las capturas se regeneran con `xvfb-run -a python tools/capture_screenshots.py` (Linux) o
+`python tools/capture_screenshots.py` (Windows).
+
+## Uso por consola
 
 ```bash
 python main.py nuevo-caso --nombre "Intrusión RDP" --investigador "Nombre Apellido"
