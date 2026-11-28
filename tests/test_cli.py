@@ -25,7 +25,8 @@ def test_help_and_version(capsys):
 def test_unattended_flow_analyze_and_report(tmp_path, capsys):
     cases = str(tmp_path / "cases")
     assert cli.main(["--cases-dir", cases, "nuevo-caso", "--numero", "CASO-2026-0501",
-                     "--nombre", "CLI", "--investigador", "Perito"]) == 0
+                     "--nombre", "CLI", "--investigador", "Perito",
+                     "--expediente", "CAUSA-77", "--localidad", "Villa Y"]) == 0
     assert cli.main(["--cases-dir", cases, "registrar", "--numero", "CASO-2026-0501",
                      str(FIX / "sample_system.evtx")]) == 0
     assert cli.main(["--cases-dir", cases, "analizar", "--numero", "CASO-2026-0501"]) == 0
@@ -37,6 +38,8 @@ def test_unattended_flow_analyze_and_report(tmp_path, capsys):
                      "--nombre", "inf"]) == 0
     data = json.loads((out_dir / "inf.json").read_text(encoding="utf-8"))
     assert data["meta"]["case_number"] == "CASO-2026-0501"
+    assert data["judicial"]["expediente"] == "CAUSA-77" and data["judicial"]["authority"] == ""
+    assert "Autoridad Competente en Villa Y" in data["judicial"]["closing_formula"]
     assert (out_dir / "inf.html").exists()
 
 

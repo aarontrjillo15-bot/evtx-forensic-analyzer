@@ -120,6 +120,10 @@ class Case:
     description: str = ""
     observations: str = ""
     organization: str = ""
+    # Datos del encargo pericial (opcionales, sin valores ligados a una jurisdicción).
+    authority: str = ""          # autoridad destinataria
+    case_reference: str = ""     # expediente o causa
+    locality: str = ""           # localidad de emisión del informe
     created_at: datetime = field(default_factory=utc_now)
     updated_at: datetime = field(default_factory=utc_now)
     evidence: list[EvidenceItem] = field(default_factory=list)
@@ -185,6 +189,9 @@ class Case:
             "description": self.description,
             "observations": self.observations,
             "organization": self.organization,
+            "authority": self.authority,
+            "case_reference": self.case_reference,
+            "locality": self.locality,
             "created_at": to_iso(self.created_at),
             "updated_at": to_iso(self.updated_at),
             "evidence": [e.to_dict() for e in self.evidence],
@@ -202,6 +209,9 @@ class Case:
             description=d.get("description", ""),
             observations=d.get("observations", ""),
             organization=d.get("organization", ""),
+            authority=d.get("authority", ""),
+            case_reference=d.get("case_reference", ""),
+            locality=d.get("locality", ""),
             created_at=from_iso(d.get("created_at")) or utc_now(),
             updated_at=from_iso(d.get("updated_at")) or utc_now(),
             evidence=[EvidenceItem.from_dict(e) for e in d.get("evidence", [])],
@@ -242,6 +252,7 @@ class CaseManager:
     def create_case(self, case_number: str, case_name: str, investigator: str, *,
                     evidence_type: str = EVIDENCE_TYPES[0], description: str = "",
                     observations: str = "", organization: str = "",
+                    authority: str = "", case_reference: str = "", locality: str = "",
                     analysis_date: Optional[datetime] = None) -> Case:
         case = Case(
             case_number=case_number.strip(),
@@ -252,6 +263,9 @@ class CaseManager:
             description=description.strip(),
             observations=observations.strip(),
             organization=organization.strip(),
+            authority=authority.strip(),
+            case_reference=case_reference.strip(),
+            locality=locality.strip(),
         )
         case.validate()
         if (self.case_dir(case.case_number) / CASE_FILE).exists():

@@ -76,17 +76,22 @@ class CaseView(View):
                                    required=True)
         self.f_investigator = LabeledEntry(b, "Investigador responsable", "Nombre y apellido",
                                            required=True)
-        self.f_org = LabeledEntry(b, "Organización", "Universidad Tecnológica de Panamá")
+        self.f_org = LabeledEntry(b, "Organización", "Laboratorio, empresa o institución")
         self.f_type = LabeledEntry(b, "Tipo de evidencia", values=EVIDENCE_TYPES)
+        self.f_authority = LabeledEntry(b, "Autoridad destinataria (opcional)",
+                                        "Juzgado, fiscalía, tribunal o cliente")
+        self.f_reference = LabeledEntry(b, "Expediente / causa (opcional)", "N.º de expediente")
+        self.f_locality = LabeledEntry(b, "Localidad de emisión (opcional)", "Ciudad")
         self.f_desc = LabeledEntry(b, "Descripción del caso", multiline=True, height=86)
         self.f_obs = LabeledEntry(b, "Observaciones", multiline=True, height=70)
         layout = [(self.f_number, 0, 0, 1), (self.f_date, 0, 1, 1), (self.f_name, 1, 0, 2),
                   (self.f_investigator, 2, 0, 1), (self.f_org, 2, 1, 1), (self.f_type, 3, 0, 2),
-                  (self.f_desc, 4, 0, 2), (self.f_obs, 5, 0, 2)]
+                  (self.f_authority, 4, 0, 2), (self.f_reference, 5, 0, 1),
+                  (self.f_locality, 5, 1, 1), (self.f_desc, 6, 0, 2), (self.f_obs, 7, 0, 2)]
         for w, r, c, span in layout:
             w.grid(row=r, column=c, columnspan=span, sticky="ew", padx=6, pady=7)
         actions = ctk.CTkFrame(b, fg_color="transparent")
-        actions.grid(row=6, column=0, columnspan=2, sticky="ew", padx=6, pady=(12, 0))
+        actions.grid(row=8, column=0, columnspan=2, sticky="ew", padx=6, pady=(12, 0))
         self.save_btn = primary_button(actions, "Crear caso", self._save_case, width=150)
         self.save_btn.pack(side="left")
         self.form_hint = ctk.CTkLabel(actions, text="", font=T.font(12), text_color=T.TEXT_MUTED)
@@ -96,14 +101,17 @@ class CaseView(View):
         return {"case_number": self.f_number.get(), "case_name": self.f_name.get(),
                 "investigator": self.f_investigator.get(), "organization": self.f_org.get(),
                 "analysis_date": self.f_date.get(), "evidence_type": self.f_type.get(),
-                "description": self.f_desc.get(), "observations": self.f_obs.get()}
+                "description": self.f_desc.get(), "observations": self.f_obs.get(),
+                "authority": self.f_authority.get(), "case_reference": self.f_reference.get(),
+                "locality": self.f_locality.get()}
 
     def _fill_form(self) -> None:
         case = self.ctl.case
         for w in (self.f_number, self.f_date):
             w.set_state(True)
         if case is None:
-            for w in (self.f_name, self.f_investigator, self.f_org, self.f_desc, self.f_obs):
+            for w in (self.f_name, self.f_investigator, self.f_org, self.f_desc, self.f_obs,
+                      self.f_authority, self.f_reference, self.f_locality):
                 w.set("")
             self.f_number.set(self.ctl.suggest_case_number())
             self.f_date.set(date.today().isoformat())
@@ -119,6 +127,9 @@ class CaseView(View):
         self.f_type.set(case.evidence_type)
         self.f_desc.set(case.description)
         self.f_obs.set(case.observations)
+        self.f_authority.set(case.authority)
+        self.f_reference.set(case.case_reference)
+        self.f_locality.set(case.locality)
         for w in (self.f_number, self.f_date):
             w.set_state(False)  # identificadores inmutables una vez creado el caso
         self.save_btn.configure(text="Guardar cambios")

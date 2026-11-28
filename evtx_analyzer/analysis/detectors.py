@@ -68,7 +68,7 @@ class DetectionConfig:
     silence_gap: timedelta = timedelta(hours=72)
     business_hours: tuple[int, int] = (7, 19)          # [inicio, fin) hora local del log
     business_days: frozenset[int] = frozenset(range(5))  # lunes=0 ... viernes=4
-    utc_offset_hours: int = -5                          # Panamá (UTC-5)
+    utc_offset_hours: int = -5                          # hora local del análisis (configurable)
 
     def to_dict(self) -> dict:
         def fmt(v):

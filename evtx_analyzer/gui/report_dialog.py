@@ -29,14 +29,16 @@ SECTION_NAMES = (
     "Recomendaciones", "Anexos y glosario",
 )
 
-# (campo de ReportOptions, etiqueta) para el encabezado judicial del informe.
+# (campo de ReportOptions, etiqueta). Todos opcionales: vacíos, el informe usa un
+# encabezado pericial técnico universal y la fórmula de cierre estándar.
 JUDICIAL_FIELDS = (
-    ("authority", "Autoridad destinataria"),
-    ("expediente", "Expediente / código del caso"),
-    ("requester", "Entidad solicitante"),
-    ("city", "Lugar de firma"),
-    ("expert_id", "Cédula del perito (opcional)"),
-    ("expert_license", "Idoneidad / registro (opcional)"),
+    ("authority", "Autoridad destinataria (opcional)"),
+    ("expediente", "Expediente / causa (opcional)"),
+    ("requester", "Entidad solicitante (opcional)"),
+    ("locality", "Localidad de emisión (opcional)"),
+    ("utc_offset", "Hora local: desfase UTC (p. ej. -5)"),
+    ("expert_id", "Documento del perito (opcional)"),
+    ("expert_license", "Registro profesional (opcional)"),
 )
 
 
@@ -92,7 +94,10 @@ class ReportDialog(ctk.CTkToplevel):
         self.judicial_entries: dict[str, LabeledEntry] = {}
         for key, label in JUDICIAL_FIELDS:
             entry = LabeledEntry(judicial, label)
-            entry.set(getattr(self.options, key) or "")
+            value = getattr(self.options, key)
+            if key == "utc_offset" and value is None:
+                value = self.ctl.result.config.utc_offset_hours
+            entry.set("" if value is None else str(value))
             entry.pack(fill="x", pady=(6, 0))
             self.judicial_entries[key] = entry
         left = ctk.CTkFrame(body, fg_color="transparent", width=380)
@@ -162,10 +167,6 @@ class ReportDialog(ctk.CTkToplevel):
         data = self.options.to_dict()
         for key, entry in self.judicial_entries.items():
             data[key] = entry.get().strip()
-        defaults = ReportOptions()
-        for key in ("authority", "city"):
-            data[key] = data[key] or getattr(defaults, key)
-        data["expediente"] = data["expediente"] or self.ctl.case.case_number
         return ReportOptions.from_dict(data)
 
     def selected_formats(self) -> list[str]:

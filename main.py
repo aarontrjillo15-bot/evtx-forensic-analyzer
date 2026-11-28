@@ -46,6 +46,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--investigador", required=True)
     p.add_argument("--descripcion", default="")
     p.add_argument("--observaciones", default="")
+    p.add_argument("--organizacion", default="")
+    p.add_argument("--autoridad", default="", help="autoridad destinataria del informe (opcional)")
+    p.add_argument("--expediente", default="", help="expediente o causa (opcional)")
+    p.add_argument("--localidad", default="", help="localidad de emisión del informe (opcional)")
 
     p = sub.add_parser("registrar", help="identificar evidencia y calcular el hash PRE")
     p.add_argument("--numero", required=True)
@@ -90,7 +94,9 @@ def _dispatch(args) -> int:
     if args.cmd == "nuevo-caso":
         case = manager.create_case(args.numero or manager.next_case_number(), args.nombre,
                                    args.investigador, description=args.descripcion,
-                                   observations=args.observaciones)
+                                   observations=args.observaciones,
+                                   organization=args.organizacion, authority=args.autoridad,
+                                   case_reference=args.expediente, locality=args.localidad)
         print(f"Caso creado: {case.case_number}")
     elif args.cmd == "registrar":
         case = manager.load(args.numero)

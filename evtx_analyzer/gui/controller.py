@@ -137,6 +137,9 @@ class AppController:
             description=form.get("description", ""),
             observations=form.get("observations", ""),
             organization=form.get("organization", ""),
+            authority=form.get("authority", ""),
+            case_reference=form.get("case_reference", ""),
+            locality=form.get("locality", ""),
             analysis_date=analysis_date,
         )
         self._set_case(case)
@@ -150,7 +153,7 @@ class AppController:
         case = self._require_case()
         changed = []
         for key in ("case_name", "investigator", "organization", "description", "observations",
-                    "evidence_type"):
+                    "evidence_type", "authority", "case_reference", "locality"):
             if key in form and form[key].strip() != getattr(case, key):
                 setattr(case, key, form[key].strip())
                 changed.append(key)
@@ -275,10 +278,14 @@ class AppController:
             except (OSError, ValueError, TypeError):
                 pass
         case = self._require_case()
-        return ReportOptions(expediente=case.case_number, requester=case.organization or "")
+        return ReportOptions(authority=case.authority, expediente=case.case_reference,
+                             locality=case.locality, requester=case.organization or "")
 
     def save_report_options(self, options) -> None:
+        """Guarda las opciones del informe y sincroniza los datos del encargo en el caso."""
         import json
+        self.update_case({"authority": options.authority, "case_reference": options.expediente,
+                          "locality": options.locality})
         path = self._options_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(options.to_dict(), ensure_ascii=False, indent=2),
