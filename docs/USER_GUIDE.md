@@ -19,6 +19,7 @@ analizarlas, revisar los hallazgos y emitir el informe pericial. Para la instala
 11. [Uso desde la consola](#11-uso-desde-la-consola)
 12. [Mensajes de error frecuentes](#12-mensajes-de-error-frecuentes)
 13. [Buenas prácticas forenses](#13-buenas-prácticas-forenses)
+14. [Compilar el ejecutable para Windows](#14-compilar-el-ejecutable-para-windows)
 
 ## 1. Antes de empezar
 
@@ -233,6 +234,7 @@ supera la verificación de integridad (útil en scripts).
 | *Revise los datos* | Falta un campo obligatorio o un dato tiene formato inválido | Completa los campos marcados con `*` y revisa fechas y nombres |
 | *Informe no disponible* | Aún no se ha analizado el caso | Pulsa *Analizar evidencias* primero |
 | *✕ ALTERADA* en la integridad | El archivo cambió después del registro | Documenta el hecho; no uses esa copia como evidencia |
+| *Can't find a usable init.tcl* (Windows) | Tkinter no encuentra Tcl/Tk desde un entorno virtual | `main.py` lo corrige solo; si persiste, define `TCL_LIBRARY` y `TK_LIBRARY` apuntando a las carpetas `tcl8.6` y `tk8.6` de tu instalación de Python, o usa el `.exe` |
 
 ## 13. Buenas prácticas forenses
 
@@ -242,3 +244,23 @@ supera la verificación de integridad (útil en scripts).
 * Conserva el informe PDF junto con su SHA-256, que figura en la cadena de custodia.
 * Las conclusiones dependen de la política de auditoría del equipo: un evento que no se
   registró no puede detectarse. Indícalo en las observaciones del caso.
+
+## 14. Compilar el ejecutable para Windows
+
+Para usar la herramienta en equipos sin Python (por ejemplo, la estación del laboratorio):
+
+1. En Windows, activa el entorno virtual del proyecto con las dependencias instaladas.
+2. Ejecuta:
+
+   ```powershell
+   pip install pyinstaller && python tools/build_exe.py
+   ```
+
+3. Al terminar, el script confirma que existe `dist\EVTX-Forensic-Analyzer.exe` y muestra su
+   tamaño y su **SHA-256**. Anota ese hash si vas a documentar la versión exacta de la
+   herramienta usada en un peritaje.
+
+El `.exe` es un único archivo que se abre como aplicación de escritorio (sin consola) y contiene
+las plantillas del informe, los temas, el arrastrar y soltar y Tcl/Tk. Los casos se guardan en
+la carpeta `cases\` junto al lugar desde el que se ejecuta. Usa `python tools/build_exe.py
+--keep` para conservar la carpeta `build\` si necesitas revisar un error de compilación.

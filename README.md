@@ -8,7 +8,7 @@ la estructura de informe pericial de la norma **UNE 197010:2015**.
 > **Versión 1.0.0 (estable).** Gestión de casos con cadena de custodia, verificación
 > criptográfica PRE/POST, parser EVTX en streaming, motor de correlación MITRE ATT&CK, interfaz
 > gráfica (modo oscuro y claro) e informe técnico pericial en HTML, PDF, JSON y CSV.
-> 142 pruebas automatizadas.
+> 146 pruebas automatizadas.
 
 | Dashboard (modo oscuro) | Dashboard (modo claro) |
 |---|---|
@@ -228,6 +228,28 @@ python main.py
 > Usa siempre un entorno virtual: algunas distribuciones traen un `setuptools` de sistema que
 > no puede compilar la dependencia `hexdump` de python-evtx.
 
+### Ejecutable independiente para Windows (.exe)
+
+Para distribuir la herramienta a equipos sin Python, compílala con PyInstaller desde el entorno
+virtual (en Windows):
+
+```powershell
+pip install pyinstaller && python tools/build_exe.py
+```
+
+El script valida los requisitos, ejecuta `evtx_analyzer.spec` y comprueba que se haya generado
+`dist/EVTX-Forensic-Analyzer.exe`, del que muestra el tamaño y el SHA-256. El ejecutable es un
+único archivo, se abre sin consola e incluye las plantillas del informe, los temas de
+CustomTkinter, el soporte de arrastrar y soltar y las bibliotecas Tcl/Tk (`tcl8.6`, `tk8.6`).
+También admite los subcomandos de consola (`EVTX-Forensic-Analyzer.exe informe --numero ...`).
+Las carpetas `build/` y `dist/` no se versionan. PyInstaller no compila de forma cruzada: el
+`.exe` se genera en Windows (en Linux, el mismo comando produce un binario para Linux).
+
+> **Tcl/Tk en Windows.** Al ejecutar desde el código fuente, `main.py` define
+> automáticamente `TCL_LIBRARY` y `TK_LIBRARY` apuntando a `<sys.base_prefix>\tcl\tcl8.x` y
+> `tk8.x` si no están definidas, lo que evita el error *"Can't find a usable init.tcl"* al
+> usar entornos virtuales o ciertas terminales.
+
 ### Como paquete (opcional)
 
 ```bash
@@ -360,7 +382,7 @@ pytest                                  # Windows / Linux con escritorio
 xvfb-run -a pytest                      # Linux sin pantalla (incluye las pruebas de la GUI)
 ```
 
-Las 142 pruebas cubren el núcleo forense, el parser con las muestras reales, cada detector
+Las 146 pruebas cubren el núcleo forense, el parser con las muestras reales, cada detector
 con escenarios de ataque sintéticos, el controlador, la GUI (prueba de humo y cambio de tema),
 los cuatro formatos del informe y la consola. `pyproject.toml` convierte cualquier advertencia
 en error (`filterwarnings = ["error"]`), así que la suite pasa **sin advertencias**. Sin
@@ -383,7 +405,8 @@ evtx-forensic-analyzer/
 │   ├── gui/                    # GUI CustomTkinter: app, vistas, controlador, tema
 │   └── reporting/              # Generador de informes UNE 197010: modelo, HTML, PDF, JSON, CSV
 ├── tests/                      # Pruebas (pytest) y fixtures/ con muestras .evtx documentadas
-├── tools/                      # Generador de capturas de pantalla
+├── evtx_analyzer.spec          # Especificación de PyInstaller (ejecutable .exe)
+├── tools/                      # build_exe.py (compilación del .exe) y generador de capturas
 ├── docs/                       # Manual de usuario, guion de demostración y capturas
 ├── data/samples/               # Lugar para evidencias propias (no versionadas)
 └── cases/                      # Casos generados localmente (no versionados)
