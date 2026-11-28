@@ -1,131 +1,172 @@
 # EVTX Forensic Analyzer
 
-Herramienta forense de escritorio en Python para el análisis de registros de
-eventos de Windows (`.evtx`). Proyecto semestral de **Ciberinformática**
-(Prof. Rafael Vejarano, UTP), alineado con **ISO/IEC 27037** y **NIST SP 800-86**.
+Herramienta forense de escritorio en Python para el análisis de registros de eventos de
+Windows (`.evtx`). Proyecto semestral de **Ciberinformática** de la Universidad Tecnológica de
+Panamá (Prof. Rafael Vejarano), alineado con **ISO/IEC 27037:2012** y **NIST SP 800-86**.
 
-> Estado: **Fase 4 de 6** (núcleo forense, parser EVTX, motor de hallazgos e interfaz gráfica).
+> **Estado: versión 1.0.0, las 6 fases completadas.** Núcleo forense, parser EVTX, motor de
+> hallazgos MITRE ATT&CK, interfaz gráfica (modo oscuro y claro) e informe pericial de 10
+> secciones en HTML, PDF, JSON y CSV. 131 pruebas automatizadas.
 
-## Arquitectura (6 etapas)
-
-| # | Etapa | Módulo | Estado |
-|---|-------|--------|--------|
-| 1 | Gestión del caso y cadena de custodia | `evtx_analyzer/core/case_manager.py` | ✅ |
-| 2 | Identificación de la evidencia | `evtx_analyzer/core/evidence.py` | ✅ |
-| 3 | Verificación de integridad (MD5, SHA-1, SHA-256) | `evtx_analyzer/core/hash_verifier.py` | ✅ |
-| 4 | Análisis especializado (python-evtx): parser, timeline, sesiones | `evtx_analyzer/parser/`, `evtx_analyzer/analysis/` | ✅ |
-| 5 | Generación de hallazgos y estadísticas | `evtx_analyzer/analysis/detectors.py`, `stats.py` | ✅ |
-| 6 | Informe pericial HTML / PDF / JSON / CSV | `evtx_analyzer/reporting/` | ✅ |
-
-## Estructura
-
-```
-evtx-forensic-analyzer/
-├── main.py                     # Punto de entrada (CLI en Fase 1, GUI en Fase 4)
-├── requirements.txt / requirements-dev.txt
-├── evtx_analyzer/
-│   ├── core/                   # Caso, evidencia, hashes, modelo de eventos, catálogo
-│   ├── parser/                 # Lectura de .evtx con python-evtx
-│   ├── analysis/               # Detectores y estadísticas
-│   ├── gui/                    # Interfaz CustomTkinter multihilo (app, vistas, controlador)
-│   └── reporting/              # Informe pericial: modelo, HTML (Jinja2), PDF (ReportLab), CSV/JSON
-├── tests/                      # Pruebas unitarias (pytest)
-├── data/samples/               # Evidencias de prueba documentadas
-├── cases/                      # Casos generados (no versionados)
-├── tools/                      # Utilidades (generación de capturas)
-└── docs/                       # Manuales, capturas e informe de muestra
-```
-
-## Instalación
-
-```bash
-python -m venv .venv
-.venv\Scripts\activate          # Windows  (Linux/macOS: source .venv/bin/activate)
-pip install -r requirements-dev.txt
-pytest
-```
-
-> En Linux, la interfaz necesita Tk del sistema (`sudo apt install python3-tk`); en Windows
-> ya viene incluido con Python.
->
-> Usa siempre un entorno virtual: algunas distribuciones Linux traen un `setuptools` de sistema
-> que no puede compilar la dependencia `hexdump` de python-evtx.
-
-## Interfaz gráfica (Fase 4)
-
-```bash
-python main.py            # abre la aplicación de escritorio
-```
-
-| Caso, evidencias e integridad | Dashboard ejecutivo |
+| Dashboard (modo oscuro) | Dashboard (modo claro) |
 |---|---|
-| ![Caso](docs/screenshots/04_caso_integridad.png) | ![Dashboard](docs/screenshots/03_dashboard.png) |
-| **Timeline con inspector XML** | **Centro de amenazas MITRE ATT&CK** |
-| ![Timeline](docs/screenshots/06_timeline_xml.png) | ![Amenazas](docs/screenshots/07_centro_amenazas.png) |
+| ![Dashboard oscuro](docs/screenshots/03_dashboard.png) | ![Dashboard claro](docs/screenshots/10_claro_dashboard.png) |
 
-* **Caso y evidencias**: formulario del caso, apertura de casos existentes, arrastrar y soltar
-  `.evtx`, tarjeta de integridad con MD5/SHA-1/SHA-256 (copiar al portapapeles) y verificación
-  PRE/POST con indicador visual, cadena de custodia encadenada.
-* **Dashboard**: KPIs, medidor de riesgo global, eventos por severidad y categoría, actividad
-  diaria, autenticación y Top 5 de usuarios e IPs.
-* **Timeline**: filtros por texto, Event ID, severidad, cuenta y rango de fechas; paginación
-  (100/250/500 filas) e inspector con detalles, EventData y XML original (leído bajo demanda).
-* **Centro de amenazas**: tarjetas por hallazgo con técnica MITRE, evidencia de respaldo y
-  recomendación; "Ver eventos" abre la timeline con exactamente esos registros.
-* **Modo oscuro / claro**: selector en la parte inferior de la barra lateral. Cambia en caliente
-  (tarjetas, gráficos y tablas incluidos) y la preferencia se guarda en
-  `~/.evtx_forensic_analyzer.json` (ruta configurable con `EVTX_ANALYZER_SETTINGS`). En modo claro
-  los acentos de severidad usan tonos más oscuros para mantener el contraste sobre blanco.
-* Todo el trabajo pesado corre en hilos secundarios con barra de progreso, mensajes del tipo
-  "Procesando registro 1.500 de 3.862" y botón de cancelar; los errores (archivo corrupto,
-  protegido, datos incompletos) se muestran en diálogos claros.
+**Documentación:** [Manual de usuario](docs/USER_GUIDE.md) ·
+[Guion de sustentación y video](docs/GUION_DEMO.md) ·
+[Informe de muestra (PDF)](docs/informe_muestra/Informe_CASO-2026-0007.pdf) ·
+[Muestras de prueba](tests/fixtures/README.md)
 
-**Modo claro**
+## Contenido
 
-| Dashboard ejecutivo | Timeline con inspector XML |
-|---|---|
-| ![Dashboard claro](docs/screenshots/10_claro_dashboard.png) | ![Timeline claro](docs/screenshots/12_claro_timeline.png) |
-| **Caso, evidencias e integridad** | **Centro de amenazas** |
-| ![Caso claro](docs/screenshots/11_claro_caso.png) | ![Amenazas claro](docs/screenshots/13_claro_amenazas.png) |
+1. [Qué hace](#qué-hace)
+2. [Fases del proyecto](#fases-del-proyecto)
+3. [Arquitectura](#arquitectura)
+4. [Estándares forenses implementados](#estándares-forenses-implementados)
+5. [Event IDs soportados](#event-ids-soportados)
+6. [Reglas de detección](#reglas-de-detección-mitre-attck)
+7. [Instalación](#instalación)
+8. [Ejecución: interfaz gráfica](#ejecución-interfaz-gráfica)
+9. [Ejecución: consola](#ejecución-consola)
+10. [Informe pericial](#informe-pericial-10-secciones)
+11. [Pruebas](#pruebas)
+12. [Estructura del repositorio](#estructura-del-repositorio)
 
-Las capturas se regeneran con `xvfb-run -a python tools/capture_screenshots.py` (Linux) o
-`python tools/capture_screenshots.py` (Windows).
+## Qué hace
 
-## Uso por consola
+1. **Registra el caso** (número, perito, organización, descripción) y abre una **cadena de
+   custodia encadenada con SHA-256**: alterar cualquier entrada rompe la cadena.
+2. **Identifica cada evidencia `.evtx`**: valida la cabecera `ElfFile`, su CRC32, la versión y
+   las banderas *dirty/full*, y registra equipo y fechas.
+3. Calcula los **hashes MD5, SHA-1 y SHA-256 PRE** en una sola lectura y en modo de solo
+   lectura.
+4. **Lee todos los registros** con python-evtx en streaming, normaliza cada evento y construye
+   una **línea de tiempo unificada en UTC**, sesiones (4624 ↔ 4672 ↔ 4634) y resolución de
+   SID.
+5. Ejecuta **17 reglas de detección** correlacionadas con **MITRE ATT&CK** (fuerza bruta,
+   spraying, movimiento lateral, servicios sospechosos como PsExec o BCWipe, cuentas creadas y
+   elevadas, borrado de registros, saltos de EventRecordID...).
+6. Repite los hashes (**POST**), compara PRE y POST y emite el **informe pericial**.
 
-```bash
-python main.py nuevo-caso --nombre "Intrusión RDP" --investigador "Nombre Apellido"
-python main.py registrar --numero CASO-2026-0001 tests/fixtures/sample_security.evtx
-python main.py analizar  --numero CASO-2026-0001 EV-XXXXXXXX   # parsing + timeline + hash POST
-python main.py verificar --numero CASO-2026-0001 EV-XXXXXXXX
-python main.py informe   --numero CASO-2026-0001 --formatos html,pdf,json,csv
+## Fases del proyecto
+
+| Fase | Alcance | Estado |
+|------|---------|--------|
+| 1 | Núcleo forense: caso, cadena de custodia, identificación de evidencia, hashes PRE/POST | ✅ |
+| 2 | Lector `.evtx` (python-evtx), normalización XML segura, catálogo de Event IDs, timeline | ✅ |
+| 3 | Motor de hallazgos: detectores MITRE ATT&CK, resolución de SID, sesiones, estadísticas | ✅ |
+| 4 | Interfaz gráfica CustomTkinter multihilo, con modo oscuro y modo claro | ✅ |
+| 5 | Informe pericial de 10 secciones: HTML imprimible, PDF nativo, JSON y CSV | ✅ |
+| 6 | Documentación, empaquetado (`pyproject.toml`), CLI desatendida y guion de sustentación | ✅ |
+
+## Arquitectura
+
+La herramienta sigue las **6 etapas** del proceso forense. La GUI y la consola comparten el
+mismo controlador (`AppController`), que no depende de Tkinter, así que ambos caminos
+producen exactamente el mismo resultado y se prueban igual.
+
+```mermaid
+flowchart LR
+    subgraph UI[Presentación]
+        GUI[GUI CustomTkinter<br/>gui/app.py + views]
+        CLI[Consola<br/>main.py]
+    end
+    CTL[AppController<br/>gui/controller.py]
+    subgraph E13[Etapas 1-3 · core]
+        CASE[case_manager<br/>caso + custodia]
+        EVI[evidence<br/>cabecera EVTX]
+        HASH[hash_verifier<br/>MD5 · SHA-1 · SHA-256]
+    end
+    subgraph E45[Etapas 4-5 · parser + analysis]
+        RDR[evtx_reader<br/>python-evtx]
+        TL[timeline · sessions<br/>sid_resolver]
+        DET[detectors<br/>MITRE ATT&CK]
+        ST[stats]
+    end
+    subgraph E6[Etapa 6 · reporting]
+        MOD[model<br/>10 secciones]
+        OUT[HTML · PDF · JSON · CSV]
+    end
+    GUI --> CTL
+    CLI --> CTL
+    CTL --> CASE --> EVI --> HASH
+    CTL --> RDR --> TL --> DET --> ST
+    CTL --> MOD --> OUT
+    HASH -. PRE/POST .-> MOD
 ```
 
-`analizar` genera `cases/<caso>/exports/<evidencia>_timeline.csv`, completa la ficha de la
-evidencia (equipo, sistema operativo, canales, rango temporal, usuarios) y registra cada paso
-en la cadena de custodia.
+| # | Etapa | Módulos | Salida |
+|---|-------|---------|--------|
+| 1 | Gestión del caso y cadena de custodia | `core/case_manager.py` | `cases/<caso>/case.json` |
+| 2 | Identificación de la evidencia | `core/evidence.py` | Ficha de evidencia (cabecera, banderas, CRC) |
+| 3 | Verificación de integridad | `core/hash_verifier.py` | Hashes PRE / POST y dictamen |
+| 4 | Análisis especializado | `parser/`, `analysis/timeline.py`, `sessions.py`, `sid_resolver.py` | Timeline UTC, sesiones |
+| 5 | Hallazgos y estadísticas | `analysis/detectors.py`, `stats.py`, `engine.py` | Hallazgos MITRE, resumen y dictamen de riesgo |
+| 6 | Informe pericial | `reporting/model.py`, `exporters.py`, `pdf.py` | `cases/<caso>/reports/` |
 
-## Motor de análisis (Fase 2)
+Decisiones técnicas relevantes:
 
-* **Lectura en streaming** con python-evtx (`mmap` de solo lectura); verificación CRC32 de
-  cada chunk; registros o chunks dañados se documentan y el análisis continúa.
-* **Normalización** de cada registro: TimeCreated (UTC), EventID, Provider, Channel, Computer,
-  Level, EventRecordID, Execution (ProcessID/ThreadID), Security/UserID, Keywords y todos los
-  campos de `EventData`/`UserData`. XML analizado sin resolver entidades (protección XXE).
-* **Interpretación** de cada evento del catálogo en lenguaje natural y **severidad
-  contextual**: alta de miembros en *Administradores* o servicios con rutas sospechosas
-  (PsExec, PowerShell, `%TEMP%`) se elevan a *Crítico*.
-* **Timeline** unificada y sin duplicados, con filtros, histogramas, huecos temporales y
-  saltos de EventRecordID (posible borrado selectivo), exportable a CSV/JSON.
-* **Sesiones**: correlación 4624 ↔ 4672 ↔ 4634/4647 por LogonID (duración, origen, privilegios).
-* **Identificación del SO** a partir del evento 6009 del log System.
+* **Solo lectura siempre**: las evidencias se abren con `mmap` de solo lectura y nunca se
+  copian ni modifican; los hashes POST lo demuestran.
+* **XML seguro**: `lxml` sin resolución de entidades ni acceso a red (protección XXE).
+* **Multihilo**: hashing, lectura y generación de informes corren en hilos secundarios; la GUI
+  recibe el progreso por una cola (`TaskRunner`) y nunca se congela.
+* **Errores amigables**: archivo dañado, protegido o que no es EVTX se explica en un diálogo o,
+  en consola, con un mensaje y código de salida `1`, sin traceback.
 
-## Motor de hallazgos (Fase 3)
+## Estándares forenses implementados
 
-`ForensicAnalyzer` (`evtx_analyzer/analysis/engine.py`) ejecuta todo el flujo: lectura →
-timeline → resolución de SID → sesiones → detectores → estadísticas. Los umbrales se ajustan
-en `DetectionConfig` (por defecto: 5 fallos en 10 min, spraying con 4 cuentas en 30 min,
-horario laboral 07-19 lun-vie UTC-5).
+### ISO/IEC 27037:2012: identificación, recolección, adquisición y preservación
+
+| Requisito | Implementación |
+|-----------|----------------|
+| Identificación de la evidencia | Ficha por archivo: nombre, ruta, tamaño, versión EVTX, CRC de cabecera, banderas *dirty/full*, equipo de origen, rango temporal |
+| Adquisición sin alteración | Lectura con `mmap` de solo lectura; el hash POST confirma que nada cambió |
+| Preservación | Hashes MD5, SHA-1 y SHA-256 PRE y POST con comparación por algoritmo (Sección 3 del informe) |
+| Cadena de custodia | Bitácora en la que cada entrada contiene el SHA-256 de la anterior; registra alta del caso, evidencias, análisis, verificaciones e informes generados |
+| Auditabilidad y repetibilidad | Umbrales de detección documentados en el informe, muestras públicas con SHA-256 publicado y pruebas automatizadas reproducibles |
+
+### NIST SP 800-86: integración forense en la respuesta a incidentes
+
+| Fase NIST | Etapas | Qué hace la herramienta |
+|-----------|--------|-------------------------|
+| Recolección | 1-3 | Registro del caso, identificación de la evidencia y hashes PRE |
+| Examen | 4 | Lectura completa con python-evtx, normalización y timeline UTC; errores de lectura contabilizados |
+| Análisis | 5 | Catálogo de Event IDs, severidad contextual, sesiones, SID y detectores MITRE ATT&CK |
+| Reporte | 6 | Hash POST e informe pericial de 10 secciones, con el SHA-256 de cada archivo en la custodia |
+
+## Event IDs soportados
+
+| Event ID | Canal | Evento | Categoría | Severidad base |
+|---------:|-------|--------|-----------|----------------|
+| 4624 | Security | Inicio de sesión exitoso | Autenticación | Informativo |
+| 4625 | Security | Inicio de sesión fallido | Autenticación | Medio |
+| 4648 | Security | Inicio de sesión con credenciales explícitas | Autenticación | Bajo |
+| 4634 | Security | Cierre de sesión | Sesión | Informativo |
+| 4647 | Security | Cierre de sesión iniciado por el usuario | Sesión | Informativo |
+| 4672 | Security | Privilegios especiales asignados al nuevo inicio de sesión | Privilegios | Bajo |
+| 4720 | Security | Cuenta de usuario creada | Gestión de cuentas | Alto |
+| 4722 | Security | Cuenta de usuario habilitada | Gestión de cuentas | Medio |
+| 4724 | Security | Intento de restablecer contraseña | Gestión de cuentas | Medio |
+| 4726 | Security | Cuenta de usuario eliminada | Gestión de cuentas | Alto |
+| 4728 | Security | Miembro añadido a grupo global con seguridad habilitada | Gestión de grupos | Alto |
+| 4732 | Security | Miembro añadido a grupo local con seguridad habilitada | Gestión de grupos | Alto |
+| 4697 | Security | Servicio instalado en el sistema | Persistencia / Servicios | Alto |
+| 7045 | System | Nuevo servicio instalado | Persistencia / Servicios | Alto |
+| 1102 | Security | Registro de auditoría (Security) borrado | Antiforense | Crítico |
+| 104 | System | Registro del sistema borrado | Antiforense | Crítico |
+
+La **severidad es contextual**. Por ejemplo, un alta en *Administradores* o un servicio con
+binario sospechoso (PsExec, PowerShell, `%TEMP%`, BCWipe, SDelete) sube a *Crítico*. Los
+eventos 6009 (versión del SO), 1100 (detención del registro) y 4719 (cambio de política de
+auditoría) se usan como contexto en la timeline y en la evaluación antiforense.
+
+## Reglas de detección (MITRE ATT&CK)
+
+`ForensicAnalyzer` (`analysis/engine.py`) ejecuta lectura → timeline → SID → sesiones →
+detectores → estadísticas. Los umbrales están en `DetectionConfig` y se documentan en la
+Sección 4 del informe. Por defecto: 5 fallos en 10 min; spraying con 4 cuentas en 30 min;
+horario laboral de 07:00 a 19:00, de lunes a viernes, en UTC-5.
 
 | Regla | Detección | MITRE ATT&CK |
 |-------|-----------|--------------|
@@ -147,29 +188,113 @@ horario laboral 07-19 lun-vie UTC-5).
 | AN-001 | Inicios de sesión fuera del horario laboral | T1078 |
 | AN-002 | Cuenta renombrada (un SID con varios nombres) | T1036 |
 
-`ForensicSummary` (`stats.py`) entrega distribución por severidad y categoría, Top de usuarios,
-equipos e IPs, éxito/fallo de autenticación con motivos, tipos de logon, actividad diaria y por
-hora, sesiones y un dictamen de riesgo global, listo para la GUI y el informe.
 
-## Informe pericial (Fase 5 · Etapa 6)
+## Instalación
 
-Desde la GUI: botón **Generar informe pericial** (barra lateral, sección *Etapa 6*) o
-**Generar informe** en el dashboard. El modal permite elegir formatos, carpeta y nombre, y
-**Previsualizar** el HTML en el navegador antes de emitirlo. Desde la consola:
-`python main.py informe --numero CASO-...`.
+Requisitos: **Python 3.10 o superior** (probado con 3.12 y 3.13) en Windows 10/11 o Linux.
 
-| Informe HTML (resumen ejecutivo) | Modal de generación |
+### Windows
+
+```powershell
+git clone https://github.com/aarontrjillo15-bot/evtx-forensic-analyzer.git
+cd evtx-forensic-analyzer
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt          # o: pip install -r requirements-dev.txt (incluye pytest)
+python main.py                           # abre la interfaz gráfica
+```
+
+### Linux (Debian/Ubuntu)
+
+```bash
+sudo apt install python3-venv python3-tk  # Tk es necesario para la interfaz gráfica
+git clone https://github.com/aarontrjillo15-bot/evtx-forensic-analyzer.git
+cd evtx-forensic-analyzer
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+python main.py
+```
+
+> Usa siempre un entorno virtual: algunas distribuciones traen un `setuptools` de sistema que
+> no puede compilar la dependencia `hexdump` de python-evtx.
+
+### Como paquete (opcional)
+
+```bash
+pip install .                 # instala el comando "evtx-analyzer"
+evtx-analyzer --help
+```
+
+| Dependencia | Uso |
+|-------------|-----|
+| python-evtx | Parser binario de `.evtx` |
+| lxml | Normalización segura del XML de cada registro |
+| customtkinter, tkinterdnd2 | Interfaz gráfica y arrastrar y soltar (este último es opcional) |
+| Jinja2 | Plantilla del informe HTML |
+| reportlab | Informe PDF nativo, sin dependencias del sistema |
+
+## Ejecución: interfaz gráfica
+
+```bash
+python main.py                  # o: python main.py gui --cases-dir D:\casos
+```
+
+Flujo típico (detallado en el [Manual de usuario](docs/USER_GUIDE.md)):
+
+1. **Caso y evidencias**: completa los datos del caso, pulsa *Crear caso* y arrastra los
+   `.evtx` (se calculan los hashes PRE al registrarlos).
+2. **Analizar evidencias**: se muestra el progreso real ("Procesando registro 1.500 de 3.862")
+   con opción de cancelar; al terminar se calculan los hashes POST.
+3. **Dashboard**: KPIs, dictamen de riesgo, severidades, categorías y Top 5.
+4. **Timeline de eventos**: filtros, paginación e inspector con el XML original.
+5. **Centro de amenazas**: hallazgos con técnica MITRE y *Ver eventos* de respaldo.
+6. **Generar informe pericial**: botón de la barra lateral (Etapa 6) o del dashboard.
+
+El selector **Oscuro / Claro** de la parte inferior de la barra lateral cambia el tema en
+caliente y recuerda la preferencia (`~/.evtx_forensic_analyzer.json`).
+
+| Caso, evidencias e integridad | Timeline con inspector XML |
 |---|---|
-| ![Informe HTML](docs/screenshots/15_informe_html.png) | ![Modal](docs/screenshots/14_informe_modal.png) |
+| ![Caso](docs/screenshots/04_caso_integridad.png) | ![Timeline](docs/screenshots/06_timeline_xml.png) |
+| **Centro de amenazas (modo claro)** | **Generación del informe** |
+| ![Amenazas](docs/screenshots/13_claro_amenazas.png) | ![Modal](docs/screenshots/14_informe_modal.png) |
+
+## Ejecución: consola
+
+Pensada para ejecución desatendida (scripts, servidores sin escritorio). `python main.py --help`
+muestra todos los subcomandos y ejemplos.
+
+```bash
+python main.py nuevo-caso --nombre "Intrusión RDP" --investigador "Nombre Apellido"
+python main.py registrar --numero CASO-2026-0001 tests/fixtures/sample_security.evtx
+python main.py registrar --numero CASO-2026-0001 tests/fixtures/sample_system.evtx
+python main.py analizar  --numero CASO-2026-0001                 # todas las evidencias del caso
+python main.py analizar  --numero CASO-2026-0001 EV-XXXXXXXX     # una sola evidencia
+python main.py verificar --numero CASO-2026-0001 EV-XXXXXXXX     # hash POST manual
+python main.py informe   --numero CASO-2026-0001 --formatos html,pdf,json,csv
+```
+
+| Subcomando | Etapas | Resultado |
+|------------|--------|-----------|
+| `nuevo-caso` | 1 | Crea `cases/<caso>/` y abre la cadena de custodia |
+| `registrar` | 2-3 | Ficha de la evidencia y hashes PRE |
+| `analizar` | 3-5 | Timeline, hallazgos, hashes POST y exportaciones en `cases/<caso>/exports/` |
+| `verificar` | 3 | Recalcula hashes y emite el dictamen de integridad |
+| `informe` | 3-6 | Análisis completo e informe en `cases/<caso>/reports/` (o `--salida`) |
+
+Códigos de salida: `0` correcto, `1` error (caso inexistente, archivo no EVTX...), `2` la
+evidencia no supera la verificación de integridad.
+
+## Informe pericial (10 secciones)
 
 Muestra generada con las evidencias de `tests/fixtures`:
-[HTML](docs/informe_muestra/Informe_CASO-2026-0007.html) ·
 [PDF](docs/informe_muestra/Informe_CASO-2026-0007.pdf) ·
+[HTML](docs/informe_muestra/Informe_CASO-2026-0007.html) ·
 [JSON](docs/informe_muestra/Informe_CASO-2026-0007.json).
 
 | # | Sección | Contenido |
 |---|---------|-----------|
-| 1 | Datos del caso y cadena de custodia | Caso, perito, organización, estado de preservación (ISO/IEC 27037) y bitácora encadenada |
+| 1 | Datos del caso y cadena de custodia | Caso, perito, organización, estado de preservación y bitácora encadenada |
 | 2 | Identificación de evidencias | Archivo, tamaño, versión EVTX, fecha de adquisición, equipo de origen, banderas de cabecera |
 | 3 | Integridad criptográfica | Tabla MD5 / SHA-1 / SHA-256 PRE vs POST con resultado por algoritmo |
 | 4 | Entorno y herramientas | Versión de la herramienta, Python, librerías, metodología NIST SP 800-86 y umbrales |
@@ -180,15 +305,59 @@ Muestra generada con las evidencias de `tests/fixtures`:
 | 9 | Evaluación antiforense | 1102 / 104 / 4719, saltos de EventRecordID, brechas temporales, estado de cabeceras |
 | 10 | Conclusiones y recomendaciones | Contención, credenciales, preservación legal, ampliación de la adquisición; firma del perito |
 
-* **HTML**: autocontenido, responsive y con `@media print` (A4, cada sección en página nueva,
-  encabezados de tabla repetidos, badges de severidad en color). Los datos del registro se
-  escapan siempre (un nombre de usuario malicioso no ejecuta código).
-* **PDF** nativo con ReportLab: portada, índice con páginas, marcadores, encabezado
-  "CONFIDENCIAL" y "Página N de M". Usa Segoe UI/Arial en Windows o DejaVu en Linux.
-* **JSON**: el modelo completo del informe. **CSV** (`;`, UTF-8 con BOM para Excel): hallazgos,
+* **HTML** autocontenido y responsive, con `@media print`: A4, cada sección en página nueva,
+  encabezados de tabla repetidos y severidades en color. Los datos del registro siempre se
+  escapan, de modo que un nombre de usuario malicioso no ejecuta código.
+* **PDF** nativo (ReportLab) con portada, índice con páginas, marcadores, encabezado
+  "CONFIDENCIAL" y "Página N de M".
+* **JSON** con el modelo completo. **CSV** (`;`, UTF-8 con BOM para Excel) para hallazgos,
   timeline, evidencias, integridad, custodia y cuentas.
-* Cada archivo generado se registra en la cadena de custodia con su SHA-256
-  (`INFORME_GENERADO`).
+* Cada archivo generado queda en la cadena de custodia con su SHA-256 (`INFORME_GENERADO`).
+
+## Pruebas
+
+```bash
+pip install -r requirements-dev.txt
+pytest                                  # Windows / Linux con escritorio
+xvfb-run -a pytest                      # Linux sin pantalla (incluye las pruebas de la GUI)
+```
+
+Las 131 pruebas cubren el núcleo forense, el parser con las muestras reales, cada detector
+con escenarios de ataque sintéticos, el controlador, la GUI (prueba de humo y cambio de tema),
+los cuatro formatos del informe y la consola. `pyproject.toml` convierte cualquier advertencia
+en error (`filterwarnings = ["error"]`), así que la suite pasa **sin advertencias**. Sin
+pantalla, las pruebas de la GUI se marcan como omitidas.
+
+Las capturas de `docs/screenshots` se regeneran con `python tools/capture_screenshots.py`
+(en Linux, `xvfb-run -a python tools/capture_screenshots.py`).
+
+## Estructura del repositorio
+
+```
+evtx-forensic-analyzer/
+├── main.py                     # Punto de entrada: GUI sin argumentos, subcomandos de consola
+├── pyproject.toml              # Empaquetado (comando evtx-analyzer) y configuración de pytest
+├── requirements.txt / requirements-dev.txt
+├── evtx_analyzer/
+│   ├── core/                   # Etapas 1-3: caso, custodia, evidencia, hashes, modelo, catálogo
+│   ├── parser/                 # Etapa 4: lectura .evtx con python-evtx y XML seguro
+│   ├── analysis/               # Etapas 4-5: timeline, sesiones, SID, detectores, estadísticas
+│   ├── gui/                    # Interfaz CustomTkinter: app, vistas, controlador, tema
+│   └── reporting/              # Etapa 6: modelo del informe, HTML (Jinja2), PDF, JSON, CSV
+├── tests/                      # Pruebas (pytest) y fixtures/ con muestras .evtx documentadas
+├── tools/                      # Generador de capturas de pantalla
+├── docs/                       # USER_GUIDE.md, GUION_DEMO.md, capturas e informe de muestra
+├── data/samples/               # Lugar para evidencias propias (no versionadas)
+└── cases/                      # Casos generados localmente (no versionados)
+```
+
+## Créditos
+
+* Autor: **Aaron Alcides Trujillo Villalobos**, Universidad Tecnológica de Panamá.
+* Curso: Ciberinformática, Prof. Rafael Vejarano.
+* Muestras de prueba: `security.evtx` y `system.evtx` del proyecto
+  [python-evtx](https://github.com/williballenthin/python-evtx) (Apache-2.0). Ver
+  [tests/fixtures/README.md](tests/fixtures/README.md).
 
 ## Licencia
 
