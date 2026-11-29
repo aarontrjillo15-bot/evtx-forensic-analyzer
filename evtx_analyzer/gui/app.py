@@ -106,7 +106,7 @@ class EvtxApp(_Base):
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     # --- identidad visual -------------------------------------------------------------
-    LOGO_WIDTH = 112
+    EMBLEM_HEIGHT = 46
 
     def _set_window_icon(self) -> None:
         """Ícono de la ventana: .ico en Windows, PNG (iconphoto) en el resto."""
@@ -124,16 +124,18 @@ class EvtxApp(_Base):
             pass
 
     def _load_logo(self) -> Optional[ctk.CTkImage]:
-        light, dark = assets.asset_path(assets.LOGO_LIGHT), assets.asset_path(assets.LOGO_DARK)
+        # El logo completo (con texto) se reserva al informe; aquí solo el isotipo.
+        light = assets.asset_path(assets.EMBLEM_LIGHT)
+        dark = assets.asset_path(assets.EMBLEM_DARK)
         if not (light.is_file() and dark.is_file()):
             return None
         from PIL import Image
         with Image.open(light) as im_light, Image.open(dark) as im_dark:
             im_light.load()
             im_dark.load()
-            height = round(im_light.height * self.LOGO_WIDTH / im_light.width)
+            width = round(im_light.width * self.EMBLEM_HEIGHT / im_light.height)
             return ctk.CTkImage(light_image=im_light.copy(), dark_image=im_dark.copy(),
-                                size=(self.LOGO_WIDTH, height))
+                                size=(width, self.EMBLEM_HEIGHT))
 
     # --- estructura ------------------------------------------------------------------
     def _build_sidebar(self) -> None:
@@ -144,19 +146,20 @@ class EvtxApp(_Base):
         bar.grid_rowconfigure(2, weight=1)
 
         brand = ctk.CTkFrame(bar, fg_color="transparent")
-        brand.grid(row=0, column=0, sticky="ew", padx=18, pady=(14, 10))
+        brand.grid(row=0, column=0, sticky="ew", padx=18, pady=(20, 16))
         self.logo_image = self._load_logo()
         if self.logo_image is not None:
             try:
-                # CTkImage cambia entre las dos variantes al alternar el modo claro/oscuro.
-                ctk.CTkLabel(brand, text="", image=self.logo_image).pack()
+                # Isotipo (sin texto); CTkImage cambia de variante con el modo claro/oscuro.
+                ctk.CTkLabel(brand, text="", image=self.logo_image).pack(side="left")
             except Exception:  # pragma: no cover - PIL.ImageTk no disponible
                 self.logo_image = None
-        if self.logo_image is None:  # sin los recursos gráficos: marca de texto
-            ctk.CTkLabel(brand, text="EVTX Forensic", font=T.font(15, "bold"),
-                         text_color=T.TEXT, anchor="w").pack(anchor="w")
-            ctk.CTkLabel(brand, text="Analyzer · DFIR", font=T.font(11),
-                         text_color=T.TEXT_MUTED, anchor="w").pack(anchor="w")
+        names = ctk.CTkFrame(brand, fg_color="transparent")
+        names.pack(side="left", padx=(10 if self.logo_image is not None else 0, 0))
+        ctk.CTkLabel(names, text="EVTX Forensic", font=T.font(15, "bold"),
+                     text_color=T.TEXT, anchor="w").pack(anchor="w")
+        ctk.CTkLabel(names, text="Analyzer · DFIR", font=T.font(11),
+                     text_color=T.TEXT_MUTED, anchor="w").pack(anchor="w")
 
         nav = ctk.CTkFrame(bar, fg_color="transparent")
         nav.grid(row=1, column=0, sticky="ew", padx=12)

@@ -17,6 +17,8 @@ ICON_ICO = "app.ico"
 ICON_PNG = "app_icon.png"
 LOGO_LIGHT = "logo_light.png"     # trazos oscuros: modo claro e informe pericial
 LOGO_DARK = "logo_dark.png"       # trazos claros: modo oscuro
+EMBLEM_LIGHT = "emblem_light.png"  # solo el isotipo (barra lateral), modo claro
+EMBLEM_DARK = "emblem_dark.png"    # solo el isotipo (barra lateral), modo oscuro
 
 
 def assets_dir() -> Path:

@@ -41,7 +41,7 @@ python main.py
 
 | Zona | Función |
 |------|---------|
-| Barra lateral: **logo** | Logo de la herramienta; cambia de color con el modo claro u oscuro |
+| Barra lateral: **isotipo** | Escudo y microscopio de la herramienta; cambia de color con el modo claro u oscuro |
 | Barra lateral: **Navegación** | Caso y evidencias · Dashboard · Timeline de eventos · Centro de amenazas |
 | Barra lateral: **Informe** | Botón *Generar informe pericial* (se activa tras el análisis) |
 | Barra lateral: **Caso activo** | Número y nombre del caso, estado (*SIN EVIDENCIA*, *N EVIDENCIA(S)*, *ANALIZADO*) e integridad (*✓ ÍNTEGRA* / *✕ ALTERADA*) |
@@ -201,7 +201,7 @@ PDF desde el navegador: cada sección empieza en una página nueva.
 ## 10. Modo oscuro y modo claro
 
 En **Apariencia** (parte inferior de la barra lateral) elige **☾ Oscuro** o **☀ Claro**. El
-cambio es inmediato e incluye gráficos, tablas y el logo de la barra lateral, que pasa a
+cambio es inmediato e incluye gráficos, tablas y el isotipo de la barra lateral, que pasa a
 trazos claros en el modo oscuro y a trazos oscuros en el claro. La preferencia se guarda en
 `~/.evtx_forensic_analyzer.json`; para usar otra ruta, define la variable de entorno
 `EVTX_ANALYZER_SETTINGS`.

@@ -340,8 +340,10 @@ python tools/build_assets.py
 El script produce `app.ico` (multicapa: 16, 32, 48, 64, 128 y 256 px) para el ejecutable y la
 ventana, `app_icon.png` con fondo transparente, y dos variantes del logo sin fondo:
 `logo_light.png` (trazos oscuros, para el modo claro y el informe) y `logo_dark.png` (trazos
-claros, para el modo oscuro). La barra lateral muestra el logo con `CTkImage`, que cambia de
-variante al alternar el modo; el informe HTML lo incrusta en su encabezado. Los archivos
+claros, para el modo oscuro), más `emblem_light.png` y `emblem_dark.png` con solo el isotipo
+(escudo y microscopio, sin texto). La barra lateral muestra el isotipo con `CTkImage`, que
+cambia de variante al alternar el modo; el logo completo se reserva al encabezado del informe
+HTML, que lo incrusta en el propio archivo. Los archivos
 generados están versionados, así que solo hay que volver a ejecutar el script si cambian las
 imágenes fuente. `evtx_analyzer.spec` los empaqueta (equivalente a `--add-data`) y usa
 `app.ico` como ícono del `.exe` (`--icon`); en el binario se localizan mediante

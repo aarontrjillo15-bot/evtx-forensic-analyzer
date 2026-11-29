@@ -66,7 +66,7 @@ def test_navigation_with_empty_state(app):
 
 def test_sidebar_logo_adapts_to_appearance(app):
     logo = app.logo_image
-    assert logo is not None and logo.cget("size")[0] == app.LOGO_WIDTH
+    assert logo is not None and logo.cget("size")[1] == app.EMBLEM_HEIGHT
     assert logo.cget("light_image").getpixel((0, 0))[3] == 0          # fondo transparente
     assert logo.cget("light_image") is not logo.cget("dark_image")
 

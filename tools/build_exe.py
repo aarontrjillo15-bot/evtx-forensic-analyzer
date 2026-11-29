@@ -113,7 +113,8 @@ def verify_output(folder: Path, binary: Path) -> None:
     if not any(templates.glob("*.j2")):
         raise SystemExit("Las plantillas del informe no se incluyeron en _internal/.")
     assets = internal / "evtx_analyzer" / "assets"
-    missing = [n for n in ("app.ico", "logo_light.png", "logo_dark.png")
+    missing = [n for n in ("app.ico", "logo_light.png", "logo_dark.png",
+                           "emblem_light.png", "emblem_dark.png")
                if not (assets / n).is_file()]
     if missing:
         raise SystemExit(f"Faltan recursos gráficos en _internal/: {', '.join(missing)}.")

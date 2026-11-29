@@ -38,7 +38,8 @@ def _fake_app(tmp_path):
     (templates / "informe.html.j2").write_text("x", encoding="utf-8")
     assets = app / "_internal" / "evtx_analyzer" / "assets"
     assets.mkdir(parents=True)
-    for name in ("app.ico", "logo_light.png", "logo_dark.png"):
+    for name in ("app.ico", "logo_light.png", "logo_dark.png", "emblem_light.png",
+                 "emblem_dark.png"):
         (assets / name).write_bytes(b"x")
     (app / "EVTX-Forensic-Analyzer.exe").write_bytes(b"MZ")
     return app
@@ -53,6 +54,8 @@ def test_verify_output_and_manifest(tmp_path):
     assert set(entries) == {"EVTX-Forensic-Analyzer.exe",
                             "_internal/evtx_analyzer/reporting/templates/informe.html.j2",
                             "_internal/evtx_analyzer/assets/app.ico",
+                            "_internal/evtx_analyzer/assets/emblem_dark.png",
+                            "_internal/evtx_analyzer/assets/emblem_light.png",
                             "_internal/evtx_analyzer/assets/logo_dark.png",
                             "_internal/evtx_analyzer/assets/logo_light.png"}
     assert entries["EVTX-Forensic-Analyzer.exe"] == build_exe.sha256(app / "EVTX-Forensic-Analyzer.exe")

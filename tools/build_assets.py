@@ -15,6 +15,9 @@ Resultados en ``evtx_analyzer/assets/``:
     app_icon.png    ícono de 256 px con fondo transparente (ventana en Linux/macOS)
     logo_light.png  logo con trazos oscuros y fondo transparente (modo claro e informe)
     logo_dark.png   logo con trazos claros y fondo transparente (modo oscuro)
+    emblem_light.png / emblem_dark.png
+                    solo el isotipo (escudo y microscopio, sin texto) en las mismas dos
+                    variantes, para la barra lateral; el logo completo se reserva al informe
 
 Los colores de los trazos son los del texto principal de la paleta de la interfaz
 (``TEXT`` en ``evtx_analyzer/gui/theme.py``), para que el logo no desentone en ningún modo.
@@ -36,6 +39,7 @@ ICO_SIZES = [(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
 LIGHT_INK = (0x11, 0x18, 0x27)        # TEXT en modo claro (#111827)
 DARK_INK = (0xE6, 0xE8, 0xEB)         # TEXT en modo oscuro (#e6e8eb)
 LOGO_MAX_WIDTH = 480                  # suficiente para la barra lateral (2x) y el informe
+EMBLEM_GAP = 15                       # filas vacías que separan el isotipo del texto
 WHITE_LEVEL, BLACK_LEVEL = 235, 40    # luminancia: >= blanco es fondo, <= negro es trazo
 
 
@@ -115,16 +119,36 @@ def _logo_alpha(source: Path) -> Image.Image:
     return alpha
 
 
-def build_logos(source: Path, out_dir: Path) -> tuple[Path, Path]:
-    alpha = _logo_alpha(source)
+def _emblem_alpha(alpha: Image.Image) -> Image.Image:
+    """Isotipo: la parte superior del logo, hasta el primer hueco horizontal ancho."""
+    w, h = alpha.size
+    data = alpha.tobytes()
+    empty = [not any(data[y * w:(y + 1) * w]) for y in range(h)]
+    top = next(y for y in range(h) if not empty[y])
+    run = 0
+    for y in range(top, h):
+        run = run + 1 if empty[y] else 0
+        if run >= EMBLEM_GAP:
+            emblem = alpha.crop((0, 0, w, y - run + 1))
+            return emblem.crop(emblem.getbbox())
+    raise SystemExit("No se encontró el isotipo separado del texto en logo_forensic.png.")
+
+
+def _save_variants(alpha: Image.Image, out_dir: Path, stem: str) -> list[Path]:
     paths = []
-    for name, ink in (("logo_light.png", LIGHT_INK), ("logo_dark.png", DARK_INK)):
-        logo = Image.new("RGBA", alpha.size, ink + (0,))
-        logo.putalpha(alpha)
-        path = out_dir / name
-        logo.save(path, optimize=True)
+    for suffix, ink in (("light", LIGHT_INK), ("dark", DARK_INK)):
+        image = Image.new("RGBA", alpha.size, ink + (0,))
+        image.putalpha(alpha)
+        path = out_dir / f"{stem}_{suffix}.png"
+        image.save(path, optimize=True)
         paths.append(path)
-    return paths[0], paths[1]
+    return paths
+
+
+def build_logos(source: Path, out_dir: Path) -> list[Path]:
+    alpha = _logo_alpha(source)
+    return (_save_variants(alpha, out_dir, "logo")
+            + _save_variants(_emblem_alpha(alpha), out_dir, "emblem"))
 
 
 def build(source_dir: Path = SOURCE, out_dir: Path = ASSETS) -> list[Path]:

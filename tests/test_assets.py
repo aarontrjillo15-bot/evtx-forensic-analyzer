@@ -28,13 +28,19 @@ def test_generated_assets_are_versioned_and_valid():
     ink = lambda im: next(im.getpixel((x, y))[:3] for y in range(im.height)            # noqa: E731
                           for x in range(im.width) if im.getpixel((x, y))[3] == 255)
     assert ink(light) == build_assets.LIGHT_INK and ink(dark) == build_assets.DARK_INK
+    # Isotipo de la barra lateral: parte superior del logo, sin la línea de texto.
+    emblem = Image.open(assets.asset_path(assets.EMBLEM_DARK))
+    assert emblem.mode == "RGBA" and emblem.height < light.height * 0.75
+    assert emblem.getpixel((0, emblem.height - 1))[3] == 0 or emblem.height < light.height
 
 
 def test_pipeline_regenerates_assets_from_sources(tmp_path):
     outputs = build_assets.build(build_assets.SOURCE, tmp_path)
-    assert sorted(p.name for p in outputs) == ["app.ico", "app_icon.png", "logo_dark.png",
+    assert sorted(p.name for p in outputs) == ["app.ico", "app_icon.png", "emblem_dark.png",
+                                               "emblem_light.png", "logo_dark.png",
                                                "logo_light.png"]
-    for name in ("logo_light.png", "logo_dark.png", "app_icon.png"):
+    for name in ("logo_light.png", "logo_dark.png", "emblem_light.png", "emblem_dark.png",
+                 "app_icon.png"):
         with Image.open(tmp_path / name) as new, Image.open(assets.asset_path(name)) as cur:
             assert new.size == cur.size and new.tobytes() == cur.tobytes(), name
     with pytest.raises(SystemExit):
