@@ -38,3 +38,13 @@ def test_release_workflow_builds_exe_on_tag_and_has_notes():
     text = notes.read_text(encoding="utf-8")
     for word in ("NIST SP 800-86", "ISO/IEC 27037", "SHA-256", "HTML", "PDF", "JSON"):
         assert word in text, word
+
+
+def test_release_ships_zip_and_docs_explain_unblock():
+    wf = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert "Compress-Archive" in wf and "windows-x64.zip" in wf
+    assert "dist/${{ env.ZIP_NAME }}" in wf and "ZIP_SHA256" in wf
+    for doc in (ROOT / "README.md", ROOT / "docs" / "releases" / "v1.0.0.md"):
+        text = doc.read_text(encoding="utf-8")
+        assert "EVTX-Forensic-Analyzer-v1.0.0-windows-x64.zip" in text
+        assert "Desbloquear" in text and "Propiedades" in text

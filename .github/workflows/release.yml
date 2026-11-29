@@ -64,33 +64,56 @@ jobs:
       - name: Compilar el ejecutable
         run: python tools/build_exe.py
 
-      - name: Calcular el hash de integridad
+      - name: Calcular el hash del ejecutable
         shell: pwsh
         run: |
           $exe = "dist/EVTX-Forensic-Analyzer.exe"
           $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()
           "$hash  EVTX-Forensic-Analyzer.exe" | Out-File -Encoding ascii dist/SHA256SUMS.txt
           "EXE_SHA256=$hash" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          Write-Host "SHA-256: $hash"
+          Write-Host "SHA-256 del .exe: $hash"
+
+      - name: Empaquetar el ejecutable en un .zip
+        shell: pwsh
+        run: |
+          # El .zip (exe + SHA256SUMS.txt) se recomienda para la descarga: se extrae en una
+          # carpeta local antes de ejecutar, lo que reduce los bloqueos de SmartScreen y
+          # Smart App Control sobre binarios descargados.
+          $zipName = "EVTX-Forensic-Analyzer-$env:TAG-windows-x64.zip"
+          $staging = "dist/zip"
+          New-Item -ItemType Directory -Force $staging | Out-Null
+          Copy-Item dist/EVTX-Forensic-Analyzer.exe, dist/SHA256SUMS.txt $staging
+          Compress-Archive -Path "$staging/*" -DestinationPath "dist/$zipName" -CompressionLevel Optimal -Force
+          Remove-Item -Recurse -Force $staging
+          $zipHash = (Get-FileHash -Algorithm SHA256 "dist/$zipName").Hash.ToLower()
+          # SHA256SUMS.txt publicado en la Release cubre el .exe y el .zip.
+          "$zipHash  $zipName" | Out-File -Append -Encoding ascii dist/SHA256SUMS.txt
+          "ZIP_NAME=$zipName" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "ZIP_SHA256=$zipHash" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Write-Host "SHA-256 del .zip: $zipHash"
+          Get-Content dist/SHA256SUMS.txt
 
       - name: Preparar el texto de la Release
         shell: pwsh
         run: |
           $notes = "docs/releases/$env:TAG.md"
           $body = if (Test-Path $notes) { Get-Content -Raw -Encoding utf8 $notes } else { "EVTX Forensic Analyzer $env:TAG" }
-          $size = "{0:N1}" -f ((Get-Item dist/EVTX-Forensic-Analyzer.exe).Length / 1MB)
+          $exeSize = "{0:N1}" -f ((Get-Item dist/EVTX-Forensic-Analyzer.exe).Length / 1MB)
+          $zipSize = "{0:N1}" -f ((Get-Item "dist/$env:ZIP_NAME").Length / 1MB)
           $body += @"
 
           ---
 
-          ### Verificación del ejecutable
+          ### Verificación de los archivos
 
           | Archivo | Tamaño | SHA-256 |
           |---------|--------|---------|
-          | ``EVTX-Forensic-Analyzer.exe`` | $size MB | ``$env:EXE_SHA256`` |
+          | ``$env:ZIP_NAME`` (recomendado) | $zipSize MB | ``$env:ZIP_SHA256`` |
+          | ``EVTX-Forensic-Analyzer.exe`` | $exeSize MB | ``$env:EXE_SHA256`` |
 
+          El ``.zip`` contiene ``EVTX-Forensic-Analyzer.exe`` y su ``SHA256SUMS.txt``.
           Compilado automáticamente en ``windows-latest`` con Python 3.12 y PyInstaller a partir del commit ``$env:GITHUB_SHA``.
-          Comprobación en PowerShell: ``Get-FileHash -Algorithm SHA256 .\EVTX-Forensic-Analyzer.exe``
+          Comprobación en PowerShell: ``Get-FileHash -Algorithm SHA256 .\$env:ZIP_NAME``
           "@
           $body | Out-File -Encoding utf8 dist/RELEASE_BODY.md
 
@@ -104,5 +127,6 @@ jobs:
           prerelease: ${{ contains(env.TAG, '-') }}
           fail_on_unmatched_files: true
           files: |
+            dist/${{ env.ZIP_NAME }}
             dist/EVTX-Forensic-Analyzer.exe
             dist/SHA256SUMS.txt
