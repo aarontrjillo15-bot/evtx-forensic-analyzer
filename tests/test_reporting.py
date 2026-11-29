@@ -77,7 +77,7 @@ def test_judicial_header_uses_given_authority_and_locality(report):
     assert j["closing_formula"] == (
         "Esta es mi fiel y técnica Información Pericial, que someto al más ilustrado dictamen "
         "de la Autoridad Competente en Ciudad Ejemplo, a los 28 días del mes de noviembre de "
-        "2026, y para que conste, firmo: Perito de Prueba, Perito en Informática Forense.")
+        "2026, y para que conste, firmo: Perito de Prueba, Estudiante de Ciberseguridad.")
     sig = report["conclusions"]["signature"]
     assert sig["id"] == "8-123-456" and sig["locality"] == "Ciudad Ejemplo"
 

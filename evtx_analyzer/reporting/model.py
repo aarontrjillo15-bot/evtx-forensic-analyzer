@@ -584,6 +584,10 @@ PROPOSITIONS: dict[str, str] = {
 }
 
 
+# Título por defecto del firmante del informe (editable en cada informe).
+DEFAULT_EXPERT_TITLE = "Estudiante de Ciberseguridad"
+
+
 @dataclass
 class ReportOptions:
     """Datos del encargo pericial que no forman parte del análisis técnico.
@@ -600,7 +604,7 @@ class ReportOptions:
     matter: str = ""                     # asunto; por defecto, el nombre del caso
     locality: str = ""                   # localidad de emisión (opcional)
     expert_id: str = ""                  # documento de identidad del perito (opcional)
-    expert_title: str = "Perito en Informática Forense"
+    expert_title: str = DEFAULT_EXPERT_TITLE
     expert_license: str = ""             # registro o acreditación profesional (opcional)
     utc_offset: Optional[int] = None     # hora local del informe; None = la del análisis
     propositions: list[str] = field(default_factory=lambda: list(PROPOSITIONS))
@@ -619,7 +623,7 @@ class ReportOptions:
         for name in ("authority", "salutation", "expediente", "requester", "matter", "locality",
                      "expert_id", "expert_license"):
             setattr(opts, name, str(getattr(opts, name) or "").strip())
-        opts.expert_title = str(opts.expert_title or "").strip() or "Perito en Informática Forense"
+        opts.expert_title = str(opts.expert_title or "").strip() or DEFAULT_EXPERT_TITLE
         try:
             opts.utc_offset = (None if opts.utc_offset in (None, "")
                                else max(-12, min(14, int(opts.utc_offset))))
