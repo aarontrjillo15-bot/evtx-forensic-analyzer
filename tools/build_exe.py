@@ -74,10 +74,17 @@ def sha256(path: Path) -> str:
 
 
 def write_manifest(folder: Path) -> Path:
-    """Escribe SHA256SUMS.txt con el hash de cada archivo de la carpeta (rutas relativas)."""
+    """Escribe SHA256SUMS.txt con el hash de cada archivo de la carpeta (rutas relativas).
+
+    Las líneas se ordenan por la ruta relativa en formato POSIX, comparada como texto
+    (sensible a mayúsculas), para que el manifiesto sea idéntico en Windows y en Linux:
+    ``sorted()`` sobre objetos ``Path`` no sirve, porque ``WindowsPath`` compara sin
+    distinguir mayúsculas y minúsculas.
+    """
     target = folder / SUMS_NAME
-    files = sorted(p for p in folder.rglob("*") if p.is_file() and p != target)
-    lines = [f"{sha256(p)}  {p.relative_to(folder).as_posix()}" for p in files]
+    files = {p.relative_to(folder).as_posix(): p
+             for p in folder.rglob("*") if p.is_file() and p != target}
+    lines = [f"{sha256(files[rel])}  {rel}" for rel in sorted(files)]
     target.write_text("\n".join(lines) + "\n", encoding="ascii", newline="\n")
     return target
 

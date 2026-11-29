@@ -42,9 +42,12 @@ def test_verify_output_and_manifest(tmp_path):
     build_exe.verify_output(app, app / "EVTX-Forensic-Analyzer.exe")
     manifest = build_exe.write_manifest(app)
     lines = manifest.read_text(encoding="ascii").splitlines()
-    assert [ln.split("  ", 1)[1] for ln in lines] == [
-        "EVTX-Forensic-Analyzer.exe", "_internal/evtx_analyzer/reporting/templates/informe.html.j2"]
-    assert lines[0].split()[0] == build_exe.sha256(app / "EVTX-Forensic-Analyzer.exe")
+    entries = dict(reversed(ln.split("  ", 1)) for ln in lines)   # ruta -> hash
+    assert set(entries) == {"EVTX-Forensic-Analyzer.exe",
+                            "_internal/evtx_analyzer/reporting/templates/informe.html.j2"}
+    assert entries["EVTX-Forensic-Analyzer.exe"] == build_exe.sha256(app / "EVTX-Forensic-Analyzer.exe")
+    # Orden canónico, igual en Windows y Linux: rutas POSIX comparadas como texto.
+    assert list(entries) == sorted(entries)
     for path in (app / "_internal" / "evtx_analyzer" / "reporting" / "templates" / "informe.html.j2",):
         path.unlink()
     with pytest.raises(SystemExit):
