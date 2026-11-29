@@ -1,7 +1,10 @@
-# Publica una Release con el ejecutable de Windows al crear un tag de versión (p. ej. v1.0.0).
+# Publica una Release con la aplicación portable de Windows al crear un tag de versión (p. ej.
+# v1.0.0). La compilación es --onedir (ejecutable + _internal/) y se distribuye como un único
+# .zip con la carpeta completa: nada se extrae a %TEMP%, lo que evita los bloqueos de Smart
+# App Control de Windows 11.
 #   git tag -a v1.0.0 -m "EVTX Forensic Analyzer 1.0.0" && git push origin v1.0.0
 # El texto de la Release se toma de docs/releases/<tag>.md (si existe) y se le añaden el
-# SHA-256 del ejecutable y el commit compilado.
+# SHA-256 del .zip y del ejecutable y el commit compilado.
 name: Release
 
 on:
@@ -23,7 +26,7 @@ concurrency:
 
 jobs:
   windows-exe:
-    name: Compilar EVTX-Forensic-Analyzer.exe
+    name: Compilar EVTX-Forensic-Analyzer (portable, onedir)
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -61,58 +64,55 @@ jobs:
       - name: Ejecutar las pruebas
         run: python -m pytest -q -p no:cacheprovider
 
-      - name: Compilar el ejecutable
+      - name: Compilar la aplicación portable (onedir)
         run: python tools/build_exe.py
 
-      - name: Calcular el hash del ejecutable
+      - name: Verificar la carpeta generada
         shell: pwsh
         run: |
-          $exe = "dist/EVTX-Forensic-Analyzer.exe"
-          $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()
-          "$hash  EVTX-Forensic-Analyzer.exe" | Out-File -Encoding ascii dist/SHA256SUMS.txt
-          "EXE_SHA256=$hash" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          Write-Host "SHA-256 del .exe: $hash"
+          $app = "dist/EVTX-Forensic-Analyzer"
+          foreach ($path in "$app/EVTX-Forensic-Analyzer.exe", "$app/_internal", "$app/SHA256SUMS.txt") {
+            if (-not (Test-Path $path)) { Write-Error "Falta $path"; exit 1 }
+          }
+          $exeHash = (Get-FileHash -Algorithm SHA256 "$app/EVTX-Forensic-Analyzer.exe").Hash.ToLower()
+          "EXE_SHA256=$exeHash" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          # Es una aplicación de ventana: se espera explícitamente a que termine.
+          $proc = Start-Process -FilePath "$app/EVTX-Forensic-Analyzer.exe" -ArgumentList "--version" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { Write-Error "El ejecutable terminó con código $($proc.ExitCode)"; exit 1 }
+          Write-Host "SHA-256 del .exe: $exeHash"
 
-      - name: Empaquetar el ejecutable en un .zip
+      - name: Empaquetar la carpeta completa en un .zip
         shell: pwsh
         run: |
-          # El .zip (exe + SHA256SUMS.txt) se recomienda para la descarga: se extrae en una
-          # carpeta local antes de ejecutar, lo que reduce los bloqueos de SmartScreen y
-          # Smart App Control sobre binarios descargados.
+          # El .zip contiene la carpeta EVTX-Forensic-Analyzer/ con el .exe, _internal/ y el
+          # manifiesto SHA256SUMS.txt de todos sus archivos.
           $zipName = "EVTX-Forensic-Analyzer-$env:TAG-windows-x64.zip"
-          $staging = "dist/zip"
-          New-Item -ItemType Directory -Force $staging | Out-Null
-          Copy-Item dist/EVTX-Forensic-Analyzer.exe, dist/SHA256SUMS.txt $staging
-          Compress-Archive -Path "$staging/*" -DestinationPath "dist/$zipName" -CompressionLevel Optimal -Force
-          Remove-Item -Recurse -Force $staging
+          Compress-Archive -Path "dist/EVTX-Forensic-Analyzer" -DestinationPath "dist/$zipName" -CompressionLevel Optimal -Force
           $zipHash = (Get-FileHash -Algorithm SHA256 "dist/$zipName").Hash.ToLower()
-          # SHA256SUMS.txt publicado en la Release cubre el .exe y el .zip.
-          "$zipHash  $zipName" | Out-File -Append -Encoding ascii dist/SHA256SUMS.txt
+          "$zipHash  $zipName" | Out-File -Encoding ascii "dist/$zipName.sha256"
           "ZIP_NAME=$zipName" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           "ZIP_SHA256=$zipHash" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           Write-Host "SHA-256 del .zip: $zipHash"
-          Get-Content dist/SHA256SUMS.txt
 
       - name: Preparar el texto de la Release
         shell: pwsh
         run: |
           $notes = "docs/releases/$env:TAG.md"
           $body = if (Test-Path $notes) { Get-Content -Raw -Encoding utf8 $notes } else { "EVTX Forensic Analyzer $env:TAG" }
-          $exeSize = "{0:N1}" -f ((Get-Item dist/EVTX-Forensic-Analyzer.exe).Length / 1MB)
           $zipSize = "{0:N1}" -f ((Get-Item "dist/$env:ZIP_NAME").Length / 1MB)
           $body += @"
 
           ---
 
-          ### Verificación de los archivos
+          ### Verificación de integridad
 
           | Archivo | Tamaño | SHA-256 |
           |---------|--------|---------|
-          | ``$env:ZIP_NAME`` (recomendado) | $zipSize MB | ``$env:ZIP_SHA256`` |
-          | ``EVTX-Forensic-Analyzer.exe`` | $exeSize MB | ``$env:EXE_SHA256`` |
+          | ``$env:ZIP_NAME`` | $zipSize MB | ``$env:ZIP_SHA256`` |
+          | ``EVTX-Forensic-Analyzer/EVTX-Forensic-Analyzer.exe`` (dentro del .zip) | | ``$env:EXE_SHA256`` |
 
-          El ``.zip`` contiene ``EVTX-Forensic-Analyzer.exe`` y su ``SHA256SUMS.txt``.
-          Compilado automáticamente en ``windows-latest`` con Python 3.12 y PyInstaller a partir del commit ``$env:GITHUB_SHA``.
+          La carpeta incluye ``SHA256SUMS.txt`` con el hash de cada uno de sus archivos.
+          Compilado automáticamente en ``windows-latest`` con Python 3.12 y PyInstaller (modo carpeta) a partir del commit ``$env:GITHUB_SHA``.
           Comprobación en PowerShell: ``Get-FileHash -Algorithm SHA256 .\$env:ZIP_NAME``
           "@
           $body | Out-File -Encoding utf8 dist/RELEASE_BODY.md
@@ -128,5 +128,4 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             dist/${{ env.ZIP_NAME }}
-            dist/EVTX-Forensic-Analyzer.exe
-            dist/SHA256SUMS.txt
+            dist/${{ env.ZIP_NAME }}.sha256

@@ -8,13 +8,13 @@ la estructura de informe pericial de la norma **UNE 197010:2015**.
 > **Versión 1.0.0 (estable).** Gestión de casos con cadena de custodia, verificación
 > criptográfica PRE/POST, parser EVTX en streaming, motor de correlación MITRE ATT&CK, interfaz
 > gráfica (modo oscuro y claro) e informe técnico pericial en HTML, PDF, JSON y CSV.
-> 148 pruebas automatizadas.
+> 149 pruebas automatizadas.
 
 | Dashboard (modo oscuro) | Dashboard (modo claro) |
 |---|---|
 | ![Dashboard oscuro](docs/screenshots/03_dashboard.png) | ![Dashboard claro](docs/screenshots/10_claro_dashboard.png) |
 
-**Descarga:** [EVTX-Forensic-Analyzer.exe para Windows](https://github.com/aarontrjillo15-bot/evtx-forensic-analyzer/releases) ·
+**Descarga:** [aplicación portable para Windows (.zip)](https://github.com/aarontrjillo15-bot/evtx-forensic-analyzer/releases) ·
 **Documentación:** [Manual de usuario](docs/USER_GUIDE.md) ·
 [Guion de demostración](docs/GUION_DEMO.md) ·
 [Muestras de prueba](tests/fixtures/README.md)
@@ -202,40 +202,43 @@ horario laboral de 07:00 a 19:00, de lunes a viernes, en hora local UTC-5 (confi
 
 ## Descarga directa (Windows)
 
-La forma más rápida de usar la herramienta en Windows 10/11 es el ejecutable precompilado, que
-no requiere instalar Python. Descárgalo desde la sección de
-[**Releases**](https://github.com/aarontrjillo15-bot/evtx-forensic-analyzer/releases):
+La forma más rápida de usar la herramienta en Windows 10/11 es la **aplicación portable**
+precompilada, que no requiere instalar Python. Descarga
+`EVTX-Forensic-Analyzer-v1.0.0-windows-x64.zip` desde la sección de
+[**Releases**](https://github.com/aarontrjillo15-bot/evtx-forensic-analyzer/releases). El
+`.zip` contiene la carpeta completa de la aplicación:
 
-| Archivo | Contenido |
-|---------|-----------|
-| `EVTX-Forensic-Analyzer-v1.0.0-windows-x64.zip` (**recomendado**) | El ejecutable y su `SHA256SUMS.txt` |
-| `EVTX-Forensic-Analyzer.exe` | El ejecutable suelto |
-| `SHA256SUMS.txt` | Hashes SHA-256 del `.zip` y del `.exe` |
+```
+EVTX-Forensic-Analyzer/
+├── EVTX-Forensic-Analyzer.exe    # ejecutable principal
+├── _internal/                    # Python, librerías, Tcl/Tk, plantillas del informe
+└── SHA256SUMS.txt                # SHA-256 de cada archivo de la carpeta
+```
 
-1. Descarga el **`.zip`** de la versión más reciente.
-2. Verifica su integridad comparando el SHA-256 con el publicado en la Release y en
-   `SHA256SUMS.txt`:
+1. Verifica la integridad del `.zip` comparando su SHA-256 con el publicado en la Release (y
+   en el archivo `.sha256` adjunto):
 
    ```powershell
    Get-FileHash -Algorithm SHA256 .\EVTX-Forensic-Analyzer-v1.0.0-windows-x64.zip
    ```
 
-3. **Extrae el `.zip` en una carpeta local**, por ejemplo `Documentos\EVTX-Forensic-Analyzer` o
-   el Escritorio, y ejecuta `EVTX-Forensic-Analyzer.exe` desde ahí, no desde la carpeta de
-   descargas ni desde dentro del `.zip`. Los casos se guardan en la carpeta `cases\` junto al
-   ejecutable.
+2. **Extrae el `.zip` en una carpeta local**, por ejemplo `Documentos` o el Escritorio. No
+   ejecutes la aplicación desde dentro del `.zip` ni separes el `.exe` de su carpeta
+   `_internal`: la carpeta completa es la aplicación (como en RegRipper u otras herramientas
+   portables).
+3. Ejecuta `EVTX-Forensic-Analyzer\EVTX-Forensic-Analyzer.exe`. Los casos se guardan en la
+   carpeta `cases\` junto al lugar desde el que se ejecuta.
 
-> **Desbloqueo preventivo.** Si descargas el `.exe` directamente, o si Windows muestra un aviso
-> de directiva o de SmartScreen al abrirlo: clic derecho sobre el archivo → **Propiedades** →
-> en la pestaña **General**, marca la casilla **Desbloquear** → **Aceptar**. Si descargaste el
-> `.zip`, haz lo mismo sobre el `.zip` *antes* de extraerlo, para que el ejecutable extraído no
-> herede la marca de archivo descargado de Internet. Hazlo solo si el SHA-256 coincide con el
-> publicado.
+> **Desbloqueo preventivo.** Si Windows muestra un aviso de directiva o de SmartScreen,
+> desbloquea el **`.zip` antes de extraerlo**: clic derecho sobre el archivo → **Propiedades** →
+> en la pestaña **General**, marca la casilla **Desbloquear** → **Aceptar**. Así ningún archivo
+> extraído hereda la marca de "descargado de Internet". Si ya lo extrajiste, haz lo mismo sobre
+> `EVTX-Forensic-Analyzer.exe`. Hazlo solo si el SHA-256 coincide con el publicado.
 
-El ejecutable no está firmado digitalmente, por lo que SmartScreen o el Control de aplicaciones
-inteligente (Smart App Control) de Windows 11 pueden advertir o bloquear su primera ejecución
-o la carga de sus módulos internos. Extraerlo localmente y desbloquearlo evita la mayoría de
-estos avisos.
+La aplicación se distribuye en **modo carpeta** (`--onedir`) y no en un único `.exe`
+autoextraíble: así no extrae módulos a `%TEMP%` al arrancar, que es lo que el Control de
+aplicaciones inteligente (Smart App Control) de Windows 11 bloqueaba. Como el ejecutable no
+está firmado digitalmente, SmartScreen puede seguir mostrando un aviso la primera vez.
 
 Cada Release se compila automáticamente en GitHub Actions (`windows-latest`) al publicar un tag
 de versión, después de ejecutar la suite completa de pruebas
@@ -270,7 +273,7 @@ python main.py
 > Usa siempre un entorno virtual: algunas distribuciones traen un `setuptools` de sistema que
 > no puede compilar la dependencia `hexdump` de python-evtx.
 
-### Ejecutable independiente para Windows (.exe)
+### Aplicación portable para Windows (PyInstaller, modo carpeta)
 
 Para distribuir la herramienta a equipos sin Python, compílala con PyInstaller desde el entorno
 virtual (en Windows):
@@ -279,13 +282,17 @@ virtual (en Windows):
 pip install pyinstaller && python tools/build_exe.py
 ```
 
-El script valida los requisitos, ejecuta `evtx_analyzer.spec` y comprueba que se haya generado
-`dist/EVTX-Forensic-Analyzer.exe`, del que muestra el tamaño y el SHA-256. El ejecutable es un
-único archivo, se abre sin consola e incluye las plantillas del informe, los temas de
-CustomTkinter, el soporte de arrastrar y soltar y las bibliotecas Tcl/Tk (`tcl8.6`, `tk8.6`).
-También admite los subcomandos de consola (`EVTX-Forensic-Analyzer.exe informe --numero ...`).
-Las carpetas `build/` y `dist/` no se versionan. PyInstaller no compila de forma cruzada: el
-`.exe` se genera en Windows (en Linux, el mismo comando produce un binario para Linux).
+El script valida los requisitos, ejecuta `evtx_analyzer.spec` en modo `--onedir` y comprueba
+que se haya generado la carpeta `dist/EVTX-Forensic-Analyzer/` con el ejecutable
+`EVTX-Forensic-Analyzer.exe`, el directorio de dependencias `_internal/` y las plantillas del
+informe. Después escribe en ella `SHA256SUMS.txt` con el hash de cada archivo y muestra el
+SHA-256 del ejecutable. La aplicación se abre sin consola e incluye las plantillas, los temas
+de CustomTkinter, el soporte de arrastrar y soltar y las bibliotecas Tcl/Tk (`tcl8.6`,
+`tk8.6`); también admite los subcomandos de consola
+(`EVTX-Forensic-Analyzer.exe informe --numero ...`). Distribuye siempre la **carpeta completa**:
+el `.exe` no funciona sin `_internal/`. Las carpetas `build/` y `dist/` no se versionan.
+PyInstaller no compila de forma cruzada: la versión de Windows se genera en Windows (en Linux,
+el mismo comando produce la carpeta para Linux).
 
 > **Tcl/Tk en Windows.** Al ejecutar desde el código fuente, `main.py` define
 > automáticamente `TCL_LIBRARY` y `TK_LIBRARY` apuntando a `<sys.base_prefix>\tcl\tcl8.x` y
@@ -295,9 +302,10 @@ Las carpetas `build/` y `dist/` no se versionan. PyInstaller no compila de forma
 #### Publicar una versión
 
 Las notas de cada versión viven en `docs/releases/<tag>.md`. Al subir un tag que coincida con
-`evtx_analyzer.__version__`, GitHub Actions ejecuta las pruebas, compila el `.exe` y crea la
-Release con el `.zip` (`EVTX-Forensic-Analyzer-<tag>-windows-x64.zip`), el ejecutable suelto,
-`SHA256SUMS.txt` y esas notas:
+`evtx_analyzer.__version__`, GitHub Actions ejecuta las pruebas, compila la aplicación portable
+y crea la Release con la carpeta completa comprimida en
+`EVTX-Forensic-Analyzer-<tag>-windows-x64.zip` (artefacto principal), su archivo `.sha256` y
+esas notas:
 
 ```bash
 git tag -a v1.0.0 -m "EVTX Forensic Analyzer 1.0.0"
@@ -436,7 +444,7 @@ pytest                                  # Windows / Linux con escritorio
 xvfb-run -a pytest                      # Linux sin pantalla (incluye las pruebas de la GUI)
 ```
 
-Las 148 pruebas cubren el núcleo forense, el parser con las muestras reales, cada detector
+Las 149 pruebas cubren el núcleo forense, el parser con las muestras reales, cada detector
 con escenarios de ataque sintéticos, el controlador, la GUI (prueba de humo y cambio de tema),
 los cuatro formatos del informe y la consola. `pyproject.toml` convierte cualquier advertencia
 en error (`filterwarnings = ["error"]`), así que la suite pasa **sin advertencias**. Sin
@@ -459,9 +467,9 @@ evtx-forensic-analyzer/
 │   ├── gui/                    # GUI CustomTkinter: app, vistas, controlador, tema
 │   └── reporting/              # Generador de informes UNE 197010: modelo, HTML, PDF, JSON, CSV
 ├── tests/                      # Pruebas (pytest) y fixtures/ con muestras .evtx documentadas
-├── evtx_analyzer.spec          # Especificación de PyInstaller (ejecutable .exe)
-├── .github/workflows/          # release.yml: compila el .exe y publica la Release al crear un tag
-├── tools/                      # build_exe.py (compilación del .exe) y generador de capturas
+├── evtx_analyzer.spec          # Especificación de PyInstaller (aplicación portable, onedir)
+├── .github/workflows/          # release.yml: compila la app portable y publica el .zip al crear un tag
+├── tools/                      # build_exe.py (compilación de la app portable) y generador de capturas
 ├── docs/                       # Manual de usuario, guion de demostración, capturas y notas de versión
 ├── data/samples/               # Lugar para evidencias propias (no versionadas)
 └── cases/                      # Casos generados localmente (no versionados)

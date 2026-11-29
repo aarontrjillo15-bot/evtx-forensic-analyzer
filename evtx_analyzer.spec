@@ -1,7 +1,16 @@
 # -*- mode: python ; coding: utf-8 -*-
 """Especificación de PyInstaller para EVTX Forensic Analyzer.
 
-Genera un ejecutable único y sin consola (``EVTX-Forensic-Analyzer.exe`` en Windows):
+Genera una aplicación portable en modo carpeta (``--onedir``), sin consola:
+
+    dist/EVTX-Forensic-Analyzer/
+        EVTX-Forensic-Analyzer.exe     ejecutable principal
+        _internal/                     Python, librerías (.pyd/.dll), Tcl/Tk y recursos
+
+A diferencia de ``--onefile``, nada se extrae a %TEMP% al arrancar: todos los módulos se
+cargan desde la propia carpeta, lo que evita que el Control de aplicaciones inteligente
+(Smart App Control) de Windows 11 bloquee los .pyd/.dll extraídos. La carpeta completa es
+la unidad de distribución (se publica comprimida en un .zip):
 
     pip install pyinstaller
     python tools/build_exe.py          # o: pyinstaller --noconfirm --clean evtx_analyzer.spec
@@ -74,15 +83,13 @@ pyz = PYZ(a.pure)  # noqa: F821
 exe = EXE(  # noqa: F821
     pyz,
     a.scripts,
-    a.binaries,
-    a.datas,
     [],
+    exclude_binaries=True,     # --onedir: binarios y datos van a _internal/ (COLLECT)
     name=APP_NAME,
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,                 # UPX suele provocar falsos positivos de antivirus
-    runtime_tmpdir=None,
     console=False,             # --noconsole: aplicación de escritorio
     disable_windowed_traceback=False,
     argv_emulation=False,
@@ -90,4 +97,14 @@ exe = EXE(  # noqa: F821
     codesign_identity=None,
     entitlements_file=None,
     icon=str(icon) if icon.is_file() else None,
+)
+
+coll = COLLECT(  # noqa: F821
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    name=APP_NAME,             # dist/EVTX-Forensic-Analyzer/
 )

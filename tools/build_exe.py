@@ -1,14 +1,22 @@
-"""Compila EVTX Forensic Analyzer como ejecutable independiente con PyInstaller.
+"""Compila EVTX Forensic Analyzer como aplicación portable con PyInstaller (``--onedir``).
 
 Uso (desde la raíz del repositorio, con el entorno virtual activo):
 
     pip install pyinstaller
-    python tools/build_exe.py            # genera dist/EVTX-Forensic-Analyzer.exe
+    python tools/build_exe.py            # genera dist/EVTX-Forensic-Analyzer/
     python tools/build_exe.py --keep     # conserva build/ para depurar
 
-El script valida los requisitos, ejecuta PyInstaller con ``evtx_analyzer.spec``,
-comprueba que el binario se haya generado en ``dist/`` e informa su tamaño y SHA-256
-(útil para documentar la herramienta usada en la cadena de custodia).
+Resultado::
+
+    dist/EVTX-Forensic-Analyzer/
+        EVTX-Forensic-Analyzer.exe       ejecutable principal (sin consola)
+        _internal/                       dependencias: Python, .pyd/.dll, Tcl/Tk, plantillas
+        SHA256SUMS.txt                   SHA-256 de todos los archivos de la carpeta
+
+La carpeta completa es la unidad de distribución: el ejecutable no funciona separado de
+``_internal``. Al no extraer nada en %TEMP%, Smart App Control de Windows 11 no bloquea la
+carga de los módulos. ``SHA256SUMS.txt`` permite verificar la integridad de cada archivo
+(``Get-FileHash`` en PowerShell o ``sha256sum -c`` en Linux).
 """
 
 from __future__ import annotations
@@ -24,12 +32,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = ROOT / "evtx_analyzer.spec"
 APP_NAME = "EVTX-Forensic-Analyzer"
+SUMS_NAME = "SHA256SUMS.txt"
+
+
+def app_dir(dist: Path = ROOT / "dist") -> Path:
+    """Carpeta portable generada por PyInstaller (``--onedir``)."""
+    return dist / APP_NAME
 
 
 def expected_binary(dist: Path = ROOT / "dist", platform: str = sys.platform) -> Path:
-    """Ruta del ejecutable que debe producir la compilación en esta plataforma."""
+    """Ejecutable principal dentro de la carpeta portable en esta plataforma."""
     suffix = ".exe" if platform.startswith("win") else ""
-    return dist / f"{APP_NAME}{suffix}"
+    return app_dir(dist) / f"{APP_NAME}{suffix}"
 
 
 def check_requirements() -> list[str]:
@@ -59,31 +73,59 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def write_manifest(folder: Path) -> Path:
+    """Escribe SHA256SUMS.txt con el hash de cada archivo de la carpeta (rutas relativas)."""
+    target = folder / SUMS_NAME
+    files = sorted(p for p in folder.rglob("*") if p.is_file() and p != target)
+    lines = [f"{sha256(p)}  {p.relative_to(folder).as_posix()}" for p in files]
+    target.write_text("\n".join(lines) + "\n", encoding="ascii", newline="\n")
+    return target
+
+
+def verify_output(folder: Path, binary: Path) -> None:
+    """Comprueba que la carpeta portable tenga el ejecutable y su directorio _internal."""
+    if not binary.is_file() or binary.stat().st_size == 0:
+        raise SystemExit(f"La compilación no generó {binary}.")
+    internal = folder / "_internal"
+    if not internal.is_dir() or not any(internal.iterdir()):
+        raise SystemExit(f"Falta el directorio de dependencias {internal}.")
+    templates = internal / "evtx_analyzer" / "reporting" / "templates"
+    if not any(templates.glob("*.j2")):
+        raise SystemExit("Las plantillas del informe no se incluyeron en _internal/.")
+
+
 def build(keep: bool = False) -> Path:
     problems = check_requirements()
     if problems:
         raise SystemExit("No se puede compilar:\n  - " + "\n  - ".join(problems))
-    target = expected_binary()
-    if target.exists():
-        target.unlink()
+    folder, binary = app_dir(), expected_binary()
+    if folder.exists():
+        shutil.rmtree(folder)
+    stale = ROOT / "dist" / binary.name          # ejecutable de una compilación --onefile previa
+    if stale.is_file():
+        stale.unlink()
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
            "--distpath", str(ROOT / "dist"), "--workpath", str(ROOT / "build"), str(SPEC)]
     print("Ejecutando:", " ".join(cmd), flush=True)
     result = subprocess.run(cmd, cwd=ROOT)
     if result.returncode != 0:
         raise SystemExit(f"PyInstaller terminó con código {result.returncode}.")
-    if not target.is_file() or target.stat().st_size == 0:
-        raise SystemExit(f"La compilación no generó {target.relative_to(ROOT)}.")
+    verify_output(folder, binary)
+    manifest = write_manifest(folder)
     if not keep:
         shutil.rmtree(ROOT / "build", ignore_errors=True)
-    size_mb = target.stat().st_size / (1024 * 1024)
-    print(f"\nEjecutable generado: {target.relative_to(ROOT)} ({size_mb:.1f} MB)")
-    print(f"SHA-256: {sha256(target)}")
-    return target
+    files = [p for p in folder.rglob("*") if p.is_file()]
+    size_mb = sum(p.stat().st_size for p in files) / (1024 * 1024)
+    print(f"\nAplicación portable: {folder.relative_to(ROOT)}/ ({len(files)} archivos, "
+          f"{size_mb:.1f} MB)")
+    print(f"Ejecutable: {binary.relative_to(ROOT)}")
+    print(f"SHA-256 del ejecutable: {sha256(binary)}")
+    print(f"Manifiesto de integridad: {manifest.relative_to(ROOT)}")
+    return folder
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Compila el ejecutable con PyInstaller.")
+    parser = argparse.ArgumentParser(description="Compila la aplicación portable con PyInstaller.")
     parser.add_argument("--keep", action="store_true", help="conservar la carpeta build/")
     build(parser.parse_args(argv).keep)
     return 0
