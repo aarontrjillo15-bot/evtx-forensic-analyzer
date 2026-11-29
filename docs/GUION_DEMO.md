@@ -1,7 +1,7 @@
 # Guion de demostración en video
 
 **Producto:** EVTX Forensic Analyzer 1.0. Análisis forense de registros de eventos de Windows.
-**Autor:** Aaron Alcides Trujillo Villalobos, Perito en Informática Forense.
+**Autor:** Aaron Alcides Trujillo Villalobos, estudiante de Ciberseguridad (Universidad Tecnológica de Panamá).
 **Duración objetivo:** unos 10 minutos (video de demostración y presentación técnica).
 
 Cada bloque indica lo que **se dice** (narración), lo que **se muestra** en pantalla y el

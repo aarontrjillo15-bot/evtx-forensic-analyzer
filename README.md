@@ -512,7 +512,7 @@ evtx-forensic-analyzer/
 
 ## Créditos
 
-* Autor y mantenedor: **Aaron Alcides Trujillo Villalobos**, Perito en Informática Forense.
+* Autor y mantenedor: **Aaron Alcides Trujillo Villalobos**, estudiante de Ciberseguridad (Universidad Tecnológica de Panamá).
 * Muestras de prueba: `security.evtx` y `system.evtx` del proyecto
   [python-evtx](https://github.com/williballenthin/python-evtx) (Apache-2.0). Ver
   [tests/fixtures/README.md](tests/fixtures/README.md).
