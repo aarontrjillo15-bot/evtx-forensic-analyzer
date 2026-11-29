@@ -169,7 +169,7 @@ class CaseView(View):
         card = Card(parent, "Evidencias", "Archivos .evtx asociados al caso")
         card.grid(row=0, column=0, sticky="ew", pady=(0, 18))
         self.analyze_btn = card.add_action(
-            lambda h: primary_button(h, "▶  Analizar evidencias", self._analyze, width=190))
+            lambda h: primary_button(h, "Analizar evidencias", self._analyze, width=190))
         self.drop = ctk.CTkFrame(card.body, fg_color=T.SURFACE_ALT, corner_radius=10,
                                  border_width=2, border_color=T.BORDER, height=104)
         self.drop.pack(fill="x")

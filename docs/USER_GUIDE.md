@@ -80,7 +80,7 @@ sigue respondiendo y puedes cancelar el análisis desde la barra de estado.
 
 ## 5. Analizar y verificar la integridad (hashes POST)
 
-1. Pulsa **▶ Analizar evidencias**. La barra de estado indica el avance real
+1. Pulsa **Analizar evidencias**. La barra de estado indica el avance real
    ("Procesando registro 1.500 de 3.862 · sample_security.evtx").
 
    ![Análisis en progreso](screenshots/02_analisis_en_progreso.png)
@@ -149,7 +149,7 @@ WIN-03DLIIOFRRA\fsir* (T1136.001) y altas de `fsir` y `archir` en *Administrator
 
 ## 9. Generar el informe pericial
 
-1. Pulsa **Generar informe pericial** (barra lateral) o **⎙ Generar informe** (dashboard).
+1. Pulsa **Generar informe pericial** (barra lateral) o **Generar informe** (dashboard).
    Ambos se habilitan cuando el caso ya fue analizado.
 2. En el modal:
    * revisa los **datos del encargo**, todos opcionales: autoridad destinataria, expediente o

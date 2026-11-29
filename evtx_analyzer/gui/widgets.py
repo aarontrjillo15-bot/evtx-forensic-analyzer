@@ -10,8 +10,31 @@ from typing import Callable, Iterable, Optional, Sequence
 
 import customtkinter as ctk
 
+from .. import assets
 from ..core.models import Severity
 from . import theme as T
+
+def emblem_image(height: int, on_accent: bool = False) -> Optional[ctk.CTkImage]:
+    """Isotipo de la aplicación (escudo y microscopio) como ``CTkImage``.
+
+    Por defecto alterna entre la variante oscura (modo claro) y la clara (modo oscuro).
+    Con ``on_accent`` usa siempre la variante clara, para dibujarlo sobre el azul de acento.
+    Devuelve ``None`` si faltan los recursos, para que la interfaz use una alternativa.
+    """
+    light = assets.asset_path(assets.EMBLEM_LIGHT)
+    dark = assets.asset_path(assets.EMBLEM_DARK)
+    if on_accent:
+        light = dark
+    if not (light.is_file() and dark.is_file()):
+        return None
+    from PIL import Image
+    with Image.open(light) as im_light, Image.open(dark) as im_dark:
+        im_light.load()
+        im_dark.load()
+        width = round(im_dark.width * height / im_dark.height)
+        return ctk.CTkImage(light_image=im_light.copy(), dark_image=im_dark.copy(),
+                            size=(width, height))
+
 
 # Widgets nativos (Canvas, ttk) que no siguen solos el modo de apariencia.
 _CHARTS: "weakref.WeakSet[tk.Canvas]" = weakref.WeakSet()

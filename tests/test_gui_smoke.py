@@ -12,6 +12,7 @@ import os
 import sys
 from contextlib import contextmanager
 
+import customtkinter as ctk
 import pytest
 
 ctk = pytest.importorskip("customtkinter")
@@ -62,6 +63,22 @@ def test_navigation_with_empty_state(app):
         app.update()
         assert app.current_view == key
     assert app.case_title.cget("text") == "Sin caso abierto"
+
+
+def test_buttons_have_no_special_glyphs(app):
+    view = app.views["case"]
+    texts = [app.report_btn.cget("text")]
+    texts += [w.cget("text") for w in _walk(view) if isinstance(w, ctk.CTkButton)]
+    assert "Generar informe pericial" in texts and "Analizar evidencias" in texts
+    for text in ("Generar informe pericial", "Analizar evidencias"):
+        assert text in texts, text
+    assert not any(ch in t for t in texts for ch in "⎙▶")
+
+
+def _walk(widget):
+    for child in widget.winfo_children():
+        yield child
+        yield from _walk(child)
 
 
 def test_sidebar_logo_adapts_to_appearance(app):
@@ -145,4 +162,11 @@ def test_report_dialog_after_analysis(tmp_path):
         assert dlg.judicial_entries["utc_offset"].get() == "-5"
         dlg.judicial_entries["expediente"].set("EXP-77-2026")
         assert dlg.collect_options().expediente == "EXP-77-2026"
+        # Badge azul del encabezado: isotipo en blanco (misma variante en ambos modos).
+        badge = dlg.badge_image
+        assert badge is not None and badge.cget("light_image") is not None
+        assert badge.cget("light_image").getpixel((badge.cget("light_image").width // 2,
+                                                   badge.cget("light_image").height // 2)) \
+            == badge.cget("dark_image").getpixel((badge.cget("dark_image").width // 2,
+                                                  badge.cget("dark_image").height // 2))
         _destroy(dlg)

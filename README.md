@@ -8,7 +8,7 @@ la estructura de informe pericial de la norma **UNE 197010:2015**.
 > **Versión 1.1.0 (estable).** Gestión de casos con cadena de custodia, verificación
 > criptográfica PRE/POST, parser EVTX en streaming, motor de correlación MITRE ATT&CK, interfaz
 > gráfica (modo oscuro y claro) e informe técnico pericial en HTML, PDF, JSON y CSV.
-> 159 pruebas automatizadas.
+> 166 pruebas automatizadas.
 
 | Dashboard (modo oscuro) | Dashboard (modo claro) |
 |---|---|
@@ -499,7 +499,7 @@ pytest                                  # Windows / Linux con escritorio
 xvfb-run -a pytest                      # Linux sin pantalla (incluye las pruebas de la GUI)
 ```
 
-Las 159 pruebas cubren el núcleo forense, el parser con las muestras reales, cada detector
+Las 166 pruebas cubren el núcleo forense, el parser con las muestras reales, cada detector
 con escenarios de ataque sintéticos, el controlador, la GUI (prueba de humo y cambio de tema),
 los cuatro formatos del informe y la consola. `pyproject.toml` convierte cualquier advertencia
 en error (`filterwarnings = ["error"]`), así que la suite pasa **sin advertencias**. Sin

@@ -46,7 +46,7 @@ class DashboardView(View):
         self.subtitle = self.title.winfo_children()[-1]
         self.risk_badge_box = ctk.CTkFrame(head, fg_color="transparent")
         self.risk_badge_box.grid(row=0, column=1, sticky="e")
-        primary_button(head, "⎙  Generar informe", self.app.open_report_dialog,
+        primary_button(head, "Generar informe", self.app.open_report_dialog,
                        width=170).grid(row=0, column=2, sticky="e", padx=(12, 0))
 
         self.k_events = KpiCard(root, "Total de eventos", "▤", T.ACCENT)

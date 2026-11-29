@@ -250,6 +250,12 @@ def test_html_export(report, tmp_path):
     assert 'counter(page) " de " counter(pages)' in html and "@media print" in html
     assert "{{" not in html and "Fase" not in html.replace("Fase NIST", "")
     assert len(out.sha256) == 64 and out.size == out.path.stat().st_size
+    # 6.2: solo la tabla de fases NIST, sin la lista numerada que repetía lo mismo.
+    s62 = html.split("6.2 Procedimiento (NIST SP 800-86)")[1].split("6.3 Entorno técnico")[0]
+    assert "Fase NIST" in s62 and "<ol>" not in s62 and "<li>" not in s62
+    pdf_src = (Path(__file__).parents[1] / "evtx_analyzer" / "reporting" / "pdf.py").read_text(
+        encoding="utf-8")
+    assert 'm["procedure"]' not in pdf_src
     # Logo de la herramienta incrustado (HTML autocontenido), pero fuera del JSON del informe.
     assert '<img class="logo" src="data:image/png;base64,' in html
     assert "base64" not in json.dumps(report, default=str)

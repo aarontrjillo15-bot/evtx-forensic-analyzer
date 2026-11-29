@@ -221,7 +221,10 @@ class EvtxEvent:
     @property
     def description(self) -> str:
         d = self.definition
-        return d.name if d else f"Evento {self.event_id}"
+        if d:
+            return d.name
+        from .event_catalog import supplementary_description
+        return supplementary_description(self.event_id, self.provider) or f"Evento {self.event_id}"
 
     @property
     def is_relevant(self) -> bool:

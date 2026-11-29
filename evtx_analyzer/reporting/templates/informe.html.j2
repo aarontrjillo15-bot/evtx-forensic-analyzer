@@ -261,7 +261,6 @@
     <thead><tr><th style="width:110px">Fase NIST</th><th>Actuación</th></tr></thead>
     <tbody>{% for x in m.methodology %}<tr><td><b>{{ x.phase }}</b></td><td>{{ x.description }}</td></tr>{% endfor %}</tbody>
   </table></div>
-  <ol>{% for step in m.procedure %}<li>{{ step }}</li>{% endfor %}</ol>
   <h3>6.3 Entorno técnico y herramientas</h3>
   <div class="table-wrap"><table class="kv">
     <tr><th>Herramienta</th><td>{{ m.tool }} v{{ m.version }} (software libre)</td></tr>

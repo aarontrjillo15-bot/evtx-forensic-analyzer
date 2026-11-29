@@ -1,3 +1,5 @@
+import pytest
+
 from datetime import datetime, timezone
 
 from evtx_analyzer.core.event_catalog import get_definition
@@ -45,3 +47,31 @@ def test_event_roundtrip():
     ev = make(4720, TargetUserName="hacker", SubjectUserName="admin")
     clone = EvtxEvent.from_dict(ev.to_dict())
     assert clone.event_id == 4720 and clone.data == ev.data and clone.timestamp == TS
+
+
+@pytest.mark.parametrize("event_id, fields, expected", [
+    (4738, {"TargetUserName": "jperez", "TargetDomainName": "CORP"},
+     "CORP\\admin modificó la cuenta de usuario CORP\\jperez."),
+    (4719, {"AuditPolicyChanges": "%%8448"},
+     "La política de auditoría del sistema fue modificada por CORP\\admin (cambios: %%8448)."),
+    (4662, {"ObjectName": "%{19195a5b}", "OperationType": "Object Access"},
+     "CORP\\admin realizó una operación sobre el objeto del directorio %{19195a5b} "
+     "(operación: Object Access)."),
+    (5136, {"ObjectDN": "CN=jperez,CN=Users,DC=corp", "AttributeLDAPDisplayName": "member"},
+     "CORP\\admin modificó el objeto del directorio CN=jperez,CN=Users,DC=corp, atributo member."),
+    (4702, {"TaskName": "\\Updater"}, "CORP\\admin actualizó la tarea programada \\Updater."),
+    (4794, {}, "CORP\\admin intentó establecer la contraseña de administrador del modo de "
+               "restauración de servicios de directorio (DSRM)."),
+])
+def test_supplementary_security_events_in_natural_language(event_id, fields, expected):
+    from datetime import datetime, timezone
+    from evtx_analyzer.core.event_catalog import SUPPLEMENTARY_DESCRIPTIONS
+    from evtx_analyzer.core.models import EvtxEvent
+    ev = EvtxEvent(1, event_id, datetime(2026, 11, 28, tzinfo=timezone.utc), channel="Security",
+                   provider="Microsoft-Windows-Security-Auditing",
+                   data={"SubjectUserName": "admin", "SubjectDomainName": "CORP", **fields})
+    assert ev.summary == expected
+    assert ev.description == SUPPLEMENTARY_DESCRIPTIONS[event_id]
+    assert "Evento" not in ev.summary and not ev.is_relevant   # no altera el catálogo
+    other = EvtxEvent(2, event_id, ev.timestamp, provider="OtroProveedor")
+    assert other.description == f"Evento {event_id}"

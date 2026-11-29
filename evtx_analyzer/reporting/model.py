@@ -20,6 +20,7 @@ from typing import Any, Iterable, Optional
 
 from .. import __version__
 from ..analysis.engine import AnalysisResult
+from ..core.event_catalog import SUPPLEMENTARY_DESCRIPTIONS
 from ..core.case_manager import Case
 from ..core.hash_verifier import compare_records
 from ..core.models import EventCategory, EvtxEvent, Finding, LogonType, Severity
@@ -51,7 +52,7 @@ ALGO_LABELS = {"md5": "MD5", "sha1": "SHA-1", "sha256": "SHA-256"}
 LOG_TAMPERING_EVENTS = {
     1102: "Registro de auditoría (Security) borrado",
     104: "Registro de eventos borrado (System)",
-    4719: "Política de auditoría del sistema modificada",
+    4719: SUPPLEMENTARY_DESCRIPTIONS[4719],
 }
 
 ACCOUNT_CATEGORIES = {EventCategory.AUTHENTICATION, EventCategory.ACCOUNT_MANAGEMENT,

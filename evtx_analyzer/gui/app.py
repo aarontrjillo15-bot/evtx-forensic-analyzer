@@ -15,7 +15,8 @@ from ..parser.evtx_reader import EvtxReadError
 from . import settings
 from . import theme as T
 from .controller import AppController
-from .widgets import AlertDialog, Toast, apply_native_theme, segmented_style, style_treeview
+from .widgets import (AlertDialog, Toast, apply_native_theme, emblem_image, segmented_style,
+                      style_treeview)
 from .workers import Reporter, TaskRunner
 
 try:  # Drag & drop nativo (opcional)
@@ -125,17 +126,7 @@ class EvtxApp(_Base):
 
     def _load_logo(self) -> Optional[ctk.CTkImage]:
         # El logo completo (con texto) se reserva al informe; aquí solo el isotipo.
-        light = assets.asset_path(assets.EMBLEM_LIGHT)
-        dark = assets.asset_path(assets.EMBLEM_DARK)
-        if not (light.is_file() and dark.is_file()):
-            return None
-        from PIL import Image
-        with Image.open(light) as im_light, Image.open(dark) as im_dark:
-            im_light.load()
-            im_dark.load()
-            width = round(im_light.width * self.EMBLEM_HEIGHT / im_light.height)
-            return ctk.CTkImage(light_image=im_light.copy(), dark_image=im_dark.copy(),
-                                size=(width, self.EMBLEM_HEIGHT))
+        return emblem_image(self.EMBLEM_HEIGHT)
 
     # --- estructura ------------------------------------------------------------------
     def _build_sidebar(self) -> None:
@@ -177,7 +168,7 @@ class EvtxApp(_Base):
         ctk.CTkLabel(nav, text="INFORME", font=T.font(10, "bold"),
                      text_color=T.TEXT_FAINT).pack(anchor="w", padx=10, pady=(16, 6))
         self.report_btn = ctk.CTkButton(
-            nav, text="⎙   Generar informe pericial", anchor="w", height=40, corner_radius=8,
+            nav, text="Generar informe pericial", anchor="w", height=40, corner_radius=8,
             fg_color=T.ACCENT, hover_color=T.ACCENT_HOVER, text_color=T.ON_ACCENT,
             text_color_disabled=T.TEXT_FAINT, font=T.font(13, "bold"),
             command=self.open_report_dialog)

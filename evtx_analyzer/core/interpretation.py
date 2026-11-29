@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Callable
 
+from .event_catalog import supplementary_description
 from .models import Severity, describe_failure_code
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -192,6 +193,54 @@ def _service(ev):
     return f"Servicio{flag} '{name}' instalado{by}: {path or 'ruta no registrada'}{acc}."
 
 
+def _field(ev, *names):
+    for name in names:
+        value = ev.get_field(name)
+        if value and value != "-":
+            return value
+    return ""
+
+
+def _i4738(ev):
+    return f"{_actor(ev)} modificó la cuenta de usuario {_user(ev) or ev.get_field('TargetSid') or '?'}."
+
+
+def _i4719(ev):
+    changes = _field(ev, "AuditPolicyChanges")
+    detail = f" (cambios: {changes})" if changes else ""
+    return f"La política de auditoría del sistema fue modificada por {_actor(ev)}{detail}."
+
+
+def _i4662(ev):
+    obj = _field(ev, "ObjectName")
+    op = _field(ev, "OperationType")
+    what = f" {obj}" if obj else ""
+    how = f" (operación: {op})" if op else ""
+    return f"{_actor(ev)} realizó una operación sobre el objeto del directorio{what}{how}."
+
+
+def _i5136(ev):
+    dn = _field(ev, "ObjectDN") or "?"
+    attr = _field(ev, "AttributeLDAPDisplayName")
+    which = f", atributo {attr}" if attr else ""
+    return f"{_actor(ev)} modificó el objeto del directorio {dn}{which}."
+
+
+def _i4702(ev):
+    return f"{_actor(ev)} actualizó la tarea programada {_field(ev, 'TaskName') or '?'}."
+
+
+def _i4794(ev):
+    return (f"{_actor(ev)} intentó establecer la contraseña de administrador del modo de "
+            "restauración de servicios de directorio (DSRM).")
+
+
+#: Eventos complementarios (fuera del catálogo de detección) con frase propia.
+_SUPPLEMENTARY: dict[int, Callable[["EvtxEvent"], str]] = {
+    4738: _i4738, 4719: _i4719, 4662: _i4662, 5136: _i5136, 4702: _i4702, 4794: _i4794,
+}
+
+
 _TEMPLATES: dict[int, Callable[["EvtxEvent"], str]] = {
     4624: _i4624, 4625: _i4625, 4634: _i4634, 4647: _i4647, 4648: _i4648, 4672: _i4672,
     4720: _account("creó"), 4722: _account("habilitó"),
@@ -204,6 +253,8 @@ _TEMPLATES: dict[int, Callable[["EvtxEvent"], str]] = {
 def interpret(ev: "EvtxEvent") -> str:
     """Frase interpretativa del evento (o descripción genérica si no está catalogado)."""
     fn = _TEMPLATES.get(ev.event_id) if ev.definition else None
+    if fn is None and supplementary_description(ev.event_id, ev.provider):
+        fn = _SUPPLEMENTARY.get(ev.event_id)
     if fn is None:
         return f"{ev.description} ({ev.provider or 'proveedor desconocido'})."
     try:

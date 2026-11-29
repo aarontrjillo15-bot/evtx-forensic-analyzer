@@ -105,6 +105,27 @@ _DEFINITIONS: tuple[EventDefinition, ...] = (
                     "T1543.003 - Windows Service"),
 )
 
+#: Eventos de Security que no forman parte del catálogo de detección (no cuentan como
+#: "relevantes" ni alteran estadísticas), pero que pueden aparecer en la línea de tiempo por
+#: estar citados en un hallazgo. Se describen en lenguaje natural en lugar de con el texto
+#: genérico "Evento N (proveedor)". 4719 coincide con la evaluación antiforense (7.6).
+SUPPLEMENTARY_DESCRIPTIONS: dict[int, str] = {
+    4662: "Operación realizada sobre un objeto del directorio",
+    4702: "Tarea programada actualizada",
+    4719: "Política de auditoría del sistema modificada",
+    4738: "Cuenta de usuario modificada",
+    4794: "Intento de establecer la contraseña de administrador del modo DSRM",
+    5136: "Objeto del servicio de directorio modificado",
+}
+
+
+def supplementary_description(event_id: int, provider: str = "") -> str:
+    """Descripción de un evento complementario de Security, o cadena vacía."""
+    if provider and provider.lower() != PROV_SECURITY.lower():
+        return ""
+    return SUPPLEMENTARY_DESCRIPTIONS.get(int(event_id), "")
+
+
 #: Índice principal por Event ID.
 EVENT_CATALOG: dict[int, EventDefinition] = {d.event_id: d for d in _DEFINITIONS}
 

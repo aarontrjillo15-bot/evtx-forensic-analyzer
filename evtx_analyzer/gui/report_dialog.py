@@ -13,7 +13,7 @@ from tkinter import filedialog
 import customtkinter as ctk
 
 from . import theme as T
-from .widgets import LabeledEntry, ghost_button, primary_button
+from .widgets import LabeledEntry, emblem_image, ghost_button, primary_button
 
 FORMAT_OPTIONS = (
     ("html", "HTML", "Informe interactivo, responsive e imprimible a PDF desde el navegador"),
@@ -73,8 +73,13 @@ class ReportDialog(ctk.CTkToplevel):
         wrap.pack(padx=26, pady=22, fill="both", expand=True)
         head = ctk.CTkFrame(wrap, fg_color="transparent")
         head.pack(fill="x")
-        ctk.CTkLabel(head, text="⎙", width=40, height=40, corner_radius=10, fg_color=T.ACCENT,
-                     text_color=T.ON_ACCENT, font=T.font(18, "bold")).pack(side="left")
+        # Badge azul con el isotipo en blanco, centrado (en ambos modos de apariencia).
+        self.badge_image = emblem_image(26, on_accent=True)
+        badge = ctk.CTkLabel(head, text="", image=self.badge_image, width=40, height=40,
+                             corner_radius=10, fg_color=T.ACCENT)
+        if self.badge_image is None:  # sin recursos gráficos: badge sin glifos
+            badge.configure(text="EVTX", text_color=T.ON_ACCENT, font=T.font(10, "bold"))
+        badge.pack(side="left")
         names = ctk.CTkFrame(head, fg_color="transparent")
         names.pack(side="left", padx=12)
         ctk.CTkLabel(names, text="Informe pericial forense", font=T.font(17, "bold"),

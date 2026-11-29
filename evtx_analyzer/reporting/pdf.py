@@ -541,8 +541,6 @@ class _Builder:
         self.table(("Fase NIST", "Actuación"),
                    [(self.cell(f"<b>{_t(x['phase'])}</b>", raw=True), x["description"])
                     for x in m["methodology"]], (15, 85))
-        for i, step in enumerate(m["procedure"], 1):
-            self.p(f"{i}. {step}", self.st.item)
         self.h3("6.3 Entorno técnico y herramientas")
         self.kv([("Herramienta", f'{m["tool"]} v{m["version"]} (software libre)'),
                  ("Intérprete", f'Python {m["python"]} · {m["python_impl"]}'),
