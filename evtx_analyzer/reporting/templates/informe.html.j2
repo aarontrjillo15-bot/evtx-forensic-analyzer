@@ -32,6 +32,7 @@
 
   /* Encabezado judicial */
   .masthead { display: grid; grid-template-columns: 1fr 340px; gap: 24px; align-items: start; }
+  .masthead .logo { display: block; width: 92px; height: auto; margin-bottom: 10px; }
   .masthead .title { font-size: 22px; font-weight: 700; line-height: 1.25; }
   .masthead .subtitle { margin-top: 6px; color: var(--muted); font-size: 14px; }
   .idbox { border: 1px solid var(--ink); padding: 10px 14px; font-size: 13.5px; }
@@ -119,6 +120,7 @@
 <header>
   <div class="masthead">
     <div>
+      {% if brand_logo %}<img class="logo" src="{{ brand_logo }}" alt="EVTX Forensic Analyzer">{% endif %}
       <div class="title">{{ meta.title }}</div>
       <div class="subtitle">Análisis de registros de eventos de Windows (.evtx)<br>{{ j.matter }}</div>
     </div>

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "evtx-forensic-analyzer"
-version = "1.0.0"
+version = "1.1.0"
 description = "Análisis forense de registros de eventos de Windows (.evtx) alineado con ISO/IEC 27037 y NIST SP 800-86"
 readme = "README.md"
 authors = [{ name = "Aaron Alcides Trujillo Villalobos", email = "aaron.trujillo@utp.ac.pa" }]
@@ -24,6 +24,7 @@ dependencies = [
     "tkinterdnd2>=0.4.2",
     "Jinja2>=3.1.4",
     "reportlab>=4.2.0",
+    "Pillow>=10.0",
 ]
 
 [project.optional-dependencies]
@@ -40,6 +41,7 @@ include = ["evtx_analyzer*"]
 
 [tool.setuptools.package-data]
 "evtx_analyzer.reporting" = ["templates/*.j2"]
+"evtx_analyzer.assets" = ["*.png", "*.ico"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

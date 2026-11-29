@@ -1,4 +1,4 @@
-# Manual de usuario: EVTX Forensic Analyzer 1.0
+# Manual de usuario: EVTX Forensic Analyzer 1.1
 
 Guía práctica para llevar un caso de principio a fin: registrar el caso, incorporar evidencias,
 analizarlas, revisar los hallazgos y emitir el informe pericial. Para la instalación, ver el
@@ -41,6 +41,7 @@ python main.py
 
 | Zona | Función |
 |------|---------|
+| Barra lateral: **logo** | Logo de la herramienta; cambia de color con el modo claro u oscuro |
 | Barra lateral: **Navegación** | Caso y evidencias · Dashboard · Timeline de eventos · Centro de amenazas |
 | Barra lateral: **Informe** | Botón *Generar informe pericial* (se activa tras el análisis) |
 | Barra lateral: **Caso activo** | Número y nombre del caso, estado (*SIN EVIDENCIA*, *N EVIDENCIA(S)*, *ANALIZADO*) e integridad (*✓ ÍNTEGRA* / *✕ ALTERADA*) |
@@ -171,7 +172,7 @@ WIN-03DLIIOFRRA\fsir* (T1136.001) y altas de `fsir` y `archir` en *Administrator
 
 El informe sigue la estructura de **UNE 197010** y no contiene textos ligados a un país. Su
 prioridad es la **cronología rigurosa y la interpretación precisa** de los eventos. Abre con un
-encabezado pericial (código del informe, caso, perito y declaración de imparcialidad; la
+encabezado pericial (logo de la herramienta, código del informe, caso, perito y declaración de imparcialidad; la
 autoridad destinataria y el expediente solo si se indicaron) y continúa en **11 secciones**:
 
 1. Resumen ejecutivo (con la cronología esencial de los hechos)
@@ -200,7 +201,8 @@ PDF desde el navegador: cada sección empieza en una página nueva.
 ## 10. Modo oscuro y modo claro
 
 En **Apariencia** (parte inferior de la barra lateral) elige **☾ Oscuro** o **☀ Claro**. El
-cambio es inmediato e incluye gráficos y tablas. La preferencia se guarda en
+cambio es inmediato e incluye gráficos, tablas y el logo de la barra lateral, que pasa a
+trazos claros en el modo oscuro y a trazos oscuros en el claro. La preferencia se guarda en
 `~/.evtx_forensic_analyzer.json`; para usar otra ruta, define la variable de entorno
 `EVTX_ANALYZER_SETTINGS`.
 

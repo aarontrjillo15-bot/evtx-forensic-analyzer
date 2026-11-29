@@ -15,7 +15,8 @@ la unidad de distribución (se publica comprimida en un .zip):
     pip install pyinstaller
     python tools/build_exe.py          # o: pyinstaller --noconfirm --clean evtx_analyzer.spec
 
-Incluye las plantillas del informe, los temas y recursos de CustomTkinter, la librería
+Incluye las plantillas del informe, los recursos gráficos (ícono y logo, en
+evtx_analyzer/assets; equivale a --add-data y --icon=evtx_analyzer/assets/app.ico), los temas y recursos de CustomTkinter, la librería
 nativa de tkinterdnd2 (arrastrar y soltar), los metadatos de las dependencias (el informe
 cita sus versiones) y las bibliotecas Tcl/Tk (tcl8.6 y tk8.6) que necesita Tkinter.
 """
@@ -31,9 +32,12 @@ APP_NAME = "EVTX-Forensic-Analyzer"
 datas = [
     (str(ROOT / "evtx_analyzer" / "reporting" / "templates"), "evtx_analyzer/reporting/templates"),
 ]
-assets = ROOT / "assets"
-if assets.is_dir():
-    datas.append((str(assets), "assets"))
+# Recursos gráficos generados por tools/build_assets.py (las imágenes fuente no se incluyen).
+# En el binario se localizan bajo sys._MEIPASS (ver evtx_analyzer/assets/__init__.py).
+ASSETS = ROOT / "evtx_analyzer" / "assets"
+for asset in sorted(ASSETS.glob("*")):
+    if asset.suffix in (".png", ".ico"):
+        datas.append((str(asset), "evtx_analyzer/assets"))
 
 # Temas JSON, fuentes e iconos de CustomTkinter.
 datas += collect_data_files("customtkinter")
@@ -45,6 +49,9 @@ hiddenimports = collect_submodules("evtx_analyzer") + [
     "tkinter", "tkinter.filedialog", "tkinter.messagebox", "_tkinter",
     "lxml.etree", "lxml._elementpath", "Evtx", "Evtx.Evtx", "Evtx.Views",
     "jinja2", "reportlab.graphics.barcode.common",
+    # CTkImage (logo de la barra lateral) usa PIL.ImageTk, que carga _tkinter_finder en tiempo
+    # de ejecución: sin él, el binario falla al crear la ventana.
+    "PIL.ImageTk", "PIL._tkinter_finder",
 ]
 
 # tkinterdnd2 es opcional: si está instalado se incluye su biblioteca nativa (tkdnd).
@@ -62,7 +69,7 @@ for dist in ("python-evtx", "lxml", "customtkinter", "Jinja2", "reportlab", "tki
     except Exception:  # pragma: no cover - paquete opcional no instalado
         pass
 
-icon = ROOT / "assets" / "icon.ico"
+icon = ASSETS / "app.ico"                   # --icon: ícono del ejecutable
 
 a = Analysis(  # noqa: F821
     [str(ROOT / "main.py")],

@@ -25,6 +25,9 @@ def test_spec_is_onedir_with_templates_and_windowed_mode():
     assert 'collect_data_files("customtkinter")' in text and "console=False" in text
     assert "exclude_binaries=True" in text and "COLLECT(" in text   # --onedir
     assert "runtime_tmpdir" not in text
+    assert 'ASSETS = ROOT / "evtx_analyzer" / "assets"' in text
+    assert '"evtx_analyzer/assets"' in text and 'ASSETS / "app.ico"' in text
+    assert '"PIL._tkinter_finder"' in text           # CTkImage en el binario congelado
     assert isinstance(build_exe.check_requirements(), list)
 
 
@@ -33,6 +36,10 @@ def _fake_app(tmp_path):
     templates = app / "_internal" / "evtx_analyzer" / "reporting" / "templates"
     templates.mkdir(parents=True)
     (templates / "informe.html.j2").write_text("x", encoding="utf-8")
+    assets = app / "_internal" / "evtx_analyzer" / "assets"
+    assets.mkdir(parents=True)
+    for name in ("app.ico", "logo_light.png", "logo_dark.png"):
+        (assets / name).write_bytes(b"x")
     (app / "EVTX-Forensic-Analyzer.exe").write_bytes(b"MZ")
     return app
 
@@ -44,10 +51,16 @@ def test_verify_output_and_manifest(tmp_path):
     lines = manifest.read_text(encoding="ascii").splitlines()
     entries = dict(reversed(ln.split("  ", 1)) for ln in lines)   # ruta -> hash
     assert set(entries) == {"EVTX-Forensic-Analyzer.exe",
-                            "_internal/evtx_analyzer/reporting/templates/informe.html.j2"}
+                            "_internal/evtx_analyzer/reporting/templates/informe.html.j2",
+                            "_internal/evtx_analyzer/assets/app.ico",
+                            "_internal/evtx_analyzer/assets/logo_dark.png",
+                            "_internal/evtx_analyzer/assets/logo_light.png"}
     assert entries["EVTX-Forensic-Analyzer.exe"] == build_exe.sha256(app / "EVTX-Forensic-Analyzer.exe")
     # Orden canónico, igual en Windows y Linux: rutas POSIX comparadas como texto.
     assert list(entries) == sorted(entries)
+    (app / "_internal" / "evtx_analyzer" / "assets" / "app.ico").unlink()
+    with pytest.raises(SystemExit):                     # sin el ícono en _internal
+        build_exe.verify_output(app, app / "EVTX-Forensic-Analyzer.exe")
     for path in (app / "_internal" / "evtx_analyzer" / "reporting" / "templates" / "informe.html.j2",):
         path.unlink()
     with pytest.raises(SystemExit):
@@ -74,9 +87,10 @@ def test_release_workflow_publishes_onedir_zip():
 
 
 def test_docs_explain_portable_zip_and_unblock():
-    for doc in (ROOT / "README.md", ROOT / "docs" / "releases" / "v1.0.0.md"):
+    from evtx_analyzer import __version__
+    for doc in (ROOT / "README.md", ROOT / "docs" / "releases" / f"v{__version__}.md"):
         text = doc.read_text(encoding="utf-8")
-        assert "EVTX-Forensic-Analyzer-v1.0.0-windows-x64.zip" in text and "_internal" in text
+        assert f"EVTX-Forensic-Analyzer-v{__version__}-windows-x64.zip" in text and "_internal" in text
         assert "Desbloquear" in text and "Propiedades" in text
         assert "ejecutable suelto" not in text
 
@@ -116,11 +130,12 @@ def test_quick_readme_has_usage_and_integrity_notice():
 
 
 def test_release_and_docs_include_launcher():
+    from evtx_analyzer import __version__
     wf = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     for name in ("iniciar.bat", "README.txt", "LICENSE.txt"):
         assert f'"$app/{name}"' in wf, name
     for doc in (ROOT / "README.md", ROOT / "docs" / "USER_GUIDE.md",
-                ROOT / "docs" / "releases" / "v1.0.0.md"):
+                ROOT / "docs" / "releases" / f"v{__version__}.md"):
         text = doc.read_text(encoding="utf-8")
         assert "iniciar.bat" in text and "Unblock-File" in text, doc.name
         assert "Zone.Identifier" in text and "Authenticode" in text, doc.name

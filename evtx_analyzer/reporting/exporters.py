@@ -11,6 +11,8 @@ from typing import Iterable, Sequence
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from .. import assets
+
 TEMPLATES_DIR = Path(__file__).with_name("templates")
 FORMATS = ("html", "pdf", "json", "csv")
 
@@ -46,7 +48,10 @@ def _environment() -> Environment:
 
 
 def render_html(report: dict) -> str:
-    return _environment().get_template("informe.html.j2").render(**report)
+    # El logo se incrusta como data: URI para que el HTML siga siendo un único archivo; no
+    # forma parte del modelo del informe (el JSON no lo contiene).
+    return _environment().get_template("informe.html.j2").render(
+        **report, brand_logo=assets.data_uri(assets.LOGO_LIGHT))
 
 
 def export_html(report: dict, path: str | Path) -> ExportedFile:

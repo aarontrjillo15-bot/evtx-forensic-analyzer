@@ -250,6 +250,9 @@ def test_html_export(report, tmp_path):
     assert 'counter(page) " de " counter(pages)' in html and "@media print" in html
     assert "{{" not in html and "Fase" not in html.replace("Fase NIST", "")
     assert len(out.sha256) == 64 and out.size == out.path.stat().st_size
+    # Logo de la herramienta incrustado (HTML autocontenido), pero fuera del JSON del informe.
+    assert '<img class="logo" src="data:image/png;base64,' in html
+    assert "base64" not in json.dumps(report, default=str)
 
 
 def test_json_export_round_trip(report, tmp_path):

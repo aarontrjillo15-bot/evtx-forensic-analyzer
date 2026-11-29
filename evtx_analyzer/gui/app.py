@@ -8,7 +8,7 @@ from typing import Any, Callable, Optional
 
 import customtkinter as ctk
 
-from .. import __app_name__, __version__
+from .. import __app_name__, __version__, assets
 from ..core.case_manager import CaseValidationError
 from ..core.evidence import InvalidEvidenceError
 from ..parser.evtx_reader import EvtxReadError
@@ -75,6 +75,7 @@ class EvtxApp(_Base):
         self.dnd_enabled = _DND and getattr(self, "TkdndVersion", None) is not None
 
         self.title(f"{__app_name__} · v{__version__}")
+        self._set_window_icon()
         self.geometry("1440x900")
         self.minsize(1180, 720)
         self.configure(fg_color=T.BG)
@@ -104,6 +105,36 @@ class EvtxApp(_Base):
         self._refresh_sidebar()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
+    # --- identidad visual -------------------------------------------------------------
+    LOGO_WIDTH = 112
+
+    def _set_window_icon(self) -> None:
+        """Ícono de la ventana: .ico en Windows, PNG (iconphoto) en el resto."""
+        try:
+            ico = assets.asset_path(assets.ICON_ICO)
+            if os.name == "nt" and ico.is_file():
+                # CTk no reemplaza el ícono si ya se llamó a iconbitmap.
+                self.iconbitmap(default=str(ico))
+                return
+            png = assets.asset_path(assets.ICON_PNG)
+            if png.is_file():
+                self._icon_photo = tk.PhotoImage(master=self, file=str(png))
+                self.iconphoto(True, self._icon_photo)
+        except tk.TclError:  # pragma: no cover - gestor de ventanas sin soporte de íconos
+            pass
+
+    def _load_logo(self) -> Optional[ctk.CTkImage]:
+        light, dark = assets.asset_path(assets.LOGO_LIGHT), assets.asset_path(assets.LOGO_DARK)
+        if not (light.is_file() and dark.is_file()):
+            return None
+        from PIL import Image
+        with Image.open(light) as im_light, Image.open(dark) as im_dark:
+            im_light.load()
+            im_dark.load()
+            height = round(im_light.height * self.LOGO_WIDTH / im_light.width)
+            return ctk.CTkImage(light_image=im_light.copy(), dark_image=im_dark.copy(),
+                                size=(self.LOGO_WIDTH, height))
+
     # --- estructura ------------------------------------------------------------------
     def _build_sidebar(self) -> None:
         bar = ctk.CTkFrame(self, fg_color=T.SIDEBAR, corner_radius=0, width=252)
@@ -113,15 +144,19 @@ class EvtxApp(_Base):
         bar.grid_rowconfigure(2, weight=1)
 
         brand = ctk.CTkFrame(bar, fg_color="transparent")
-        brand.grid(row=0, column=0, sticky="ew", padx=18, pady=(22, 18))
-        ctk.CTkLabel(brand, text="◆", width=38, height=38, corner_radius=10, fg_color=T.ACCENT,
-                     text_color=T.ON_ACCENT, font=T.font(18, "bold")).pack(side="left")
-        names = ctk.CTkFrame(brand, fg_color="transparent")
-        names.pack(side="left", padx=10)
-        ctk.CTkLabel(names, text="EVTX Forensic", font=T.font(15, "bold"),
-                     text_color=T.TEXT, anchor="w").pack(anchor="w")
-        ctk.CTkLabel(names, text="Analyzer · DFIR", font=T.font(11),
-                     text_color=T.TEXT_MUTED, anchor="w").pack(anchor="w")
+        brand.grid(row=0, column=0, sticky="ew", padx=18, pady=(14, 10))
+        self.logo_image = self._load_logo()
+        if self.logo_image is not None:
+            try:
+                # CTkImage cambia entre las dos variantes al alternar el modo claro/oscuro.
+                ctk.CTkLabel(brand, text="", image=self.logo_image).pack()
+            except Exception:  # pragma: no cover - PIL.ImageTk no disponible
+                self.logo_image = None
+        if self.logo_image is None:  # sin los recursos gráficos: marca de texto
+            ctk.CTkLabel(brand, text="EVTX Forensic", font=T.font(15, "bold"),
+                         text_color=T.TEXT, anchor="w").pack(anchor="w")
+            ctk.CTkLabel(brand, text="Analyzer · DFIR", font=T.font(11),
+                         text_color=T.TEXT_MUTED, anchor="w").pack(anchor="w")
 
         nav = ctk.CTkFrame(bar, fg_color="transparent")
         nav.grid(row=1, column=0, sticky="ew", padx=12)

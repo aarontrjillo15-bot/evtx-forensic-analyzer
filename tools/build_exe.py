@@ -61,13 +61,15 @@ def check_requirements() -> list[str]:
         problems.append("PyInstaller no está instalado: pip install pyinstaller")
     for module, package in (("Evtx", "python-evtx"), ("lxml", "lxml"),
                             ("customtkinter", "customtkinter"), ("jinja2", "Jinja2"),
-                            ("reportlab", "reportlab")):
+                            ("reportlab", "reportlab"), ("PIL", "Pillow")):
         if importlib.util.find_spec(module) is None:
             problems.append(f"Falta la dependencia {package}: pip install -r requirements.txt")
     try:
         import tkinter  # noqa: F401
     except ImportError:
         problems.append("Tkinter no está disponible en este Python (instale Tcl/Tk).")
+    if not (ROOT / "evtx_analyzer" / "assets" / "app.ico").is_file():
+        problems.append("Faltan los recursos gráficos: python tools/build_assets.py")
     if not SPEC.is_file():
         problems.append(f"No se encontró {SPEC.name}")
     for source, _ in ROOT_FILES:
@@ -110,6 +112,11 @@ def verify_output(folder: Path, binary: Path) -> None:
     templates = internal / "evtx_analyzer" / "reporting" / "templates"
     if not any(templates.glob("*.j2")):
         raise SystemExit("Las plantillas del informe no se incluyeron en _internal/.")
+    assets = internal / "evtx_analyzer" / "assets"
+    missing = [n for n in ("app.ico", "logo_light.png", "logo_dark.png")
+               if not (assets / n).is_file()]
+    if missing:
+        raise SystemExit(f"Faltan recursos gráficos en _internal/: {', '.join(missing)}.")
 
 
 def add_root_files(folder: Path, files=ROOT_FILES) -> list[Path]:

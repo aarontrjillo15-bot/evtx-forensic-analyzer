@@ -5,10 +5,10 @@ análisis de registros de eventos de Windows (`.evtx`) y la emisión de un **inf
 con validez procesal**. Su diseño se alinea con **ISO/IEC 27037:2012**, **NIST SP 800-86** y
 la estructura de informe pericial de la norma **UNE 197010:2015**.
 
-> **Versión 1.0.0 (estable).** Gestión de casos con cadena de custodia, verificación
+> **Versión 1.1.0 (estable).** Gestión de casos con cadena de custodia, verificación
 > criptográfica PRE/POST, parser EVTX en streaming, motor de correlación MITRE ATT&CK, interfaz
 > gráfica (modo oscuro y claro) e informe técnico pericial en HTML, PDF, JSON y CSV.
-> 153 pruebas automatizadas.
+> 159 pruebas automatizadas.
 
 | Dashboard (modo oscuro) | Dashboard (modo claro) |
 |---|---|
@@ -204,7 +204,7 @@ horario laboral de 07:00 a 19:00, de lunes a viernes, en hora local UTC-5 (confi
 
 La forma más rápida de usar la herramienta en Windows 10/11 es la **aplicación portable**
 precompilada, que no requiere instalar Python. Descarga
-`EVTX-Forensic-Analyzer-v1.0.0-windows-x64.zip` desde la sección de
+`EVTX-Forensic-Analyzer-v1.1.0-windows-x64.zip` desde la sección de
 [**Releases**](https://github.com/aarontrjillo15-bot/evtx-forensic-analyzer/releases). El
 `.zip` contiene la carpeta completa de la aplicación:
 
@@ -222,7 +222,7 @@ EVTX-Forensic-Analyzer/
    en el archivo `.sha256` adjunto):
 
    ```powershell
-   Get-FileHash -Algorithm SHA256 .\EVTX-Forensic-Analyzer-v1.0.0-windows-x64.zip
+   Get-FileHash -Algorithm SHA256 .\EVTX-Forensic-Analyzer-v1.1.0-windows-x64.zip
    ```
 
 2. **Extrae el `.zip` en una carpeta local**, por ejemplo `Documentos` o el Escritorio. No
@@ -328,6 +328,25 @@ el `.exe` no funciona sin `_internal/`. Las carpetas `build/` y `dist/` no se ve
 PyInstaller no compila de forma cruzada: la versión de Windows se genera en Windows (en Linux,
 el mismo comando produce la carpeta para Linux).
 
+### Identidad visual (ícono y logo)
+
+Los recursos gráficos viven en `evtx_analyzer/assets/` y se generan con Pillow a partir de las
+imágenes fuente de `evtx_analyzer/assets/source/` (`app_icon.png` y `logo_forensic.png`):
+
+```bash
+python tools/build_assets.py
+```
+
+El script produce `app.ico` (multicapa: 16, 32, 48, 64, 128 y 256 px) para el ejecutable y la
+ventana, `app_icon.png` con fondo transparente, y dos variantes del logo sin fondo:
+`logo_light.png` (trazos oscuros, para el modo claro y el informe) y `logo_dark.png` (trazos
+claros, para el modo oscuro). La barra lateral muestra el logo con `CTkImage`, que cambia de
+variante al alternar el modo; el informe HTML lo incrusta en su encabezado. Los archivos
+generados están versionados, así que solo hay que volver a ejecutar el script si cambian las
+imágenes fuente. `evtx_analyzer.spec` los empaqueta (equivalente a `--add-data`) y usa
+`app.ico` como ícono del `.exe` (`--icon`); en el binario se localizan mediante
+`sys._MEIPASS`.
+
 > **Tcl/Tk en Windows.** Al ejecutar desde el código fuente, `main.py` define
 > automáticamente `TCL_LIBRARY` y `TK_LIBRARY` apuntando a `<sys.base_prefix>\tcl\tcl8.x` y
 > `tk8.x` si no están definidas, lo que evita el error *"Can't find a usable init.tcl"* al
@@ -342,8 +361,8 @@ y crea la Release con la carpeta completa comprimida en
 esas notas:
 
 ```bash
-git tag -a v1.0.0 -m "EVTX Forensic Analyzer 1.0.0"
-git push origin v1.0.0
+git tag -a v1.1.0 -m "EVTX Forensic Analyzer 1.1.0"
+git push origin v1.1.0
 ```
 
 ### Como paquete (opcional)
@@ -478,7 +497,7 @@ pytest                                  # Windows / Linux con escritorio
 xvfb-run -a pytest                      # Linux sin pantalla (incluye las pruebas de la GUI)
 ```
 
-Las 153 pruebas cubren el núcleo forense, el parser con las muestras reales, cada detector
+Las 159 pruebas cubren el núcleo forense, el parser con las muestras reales, cada detector
 con escenarios de ataque sintéticos, el controlador, la GUI (prueba de humo y cambio de tema),
 los cuatro formatos del informe y la consola. `pyproject.toml` convierte cualquier advertencia
 en error (`filterwarnings = ["error"]`), así que la suite pasa **sin advertencias**. Sin
@@ -499,12 +518,13 @@ evtx-forensic-analyzer/
 │   ├── parser/                 # Parser en streaming (python-evtx) y XML seguro
 │   ├── analysis/               # Motor de correlación: timeline, sesiones, SID, detectores MITRE
 │   ├── gui/                    # GUI CustomTkinter: app, vistas, controlador, tema
+│   ├── assets/                 # Ícono y logo (claro/oscuro); source/ guarda las imágenes originales
 │   └── reporting/              # Generador de informes UNE 197010: modelo, HTML, PDF, JSON, CSV
 ├── tests/                      # Pruebas (pytest) y fixtures/ con muestras .evtx documentadas
 ├── evtx_analyzer.spec          # Especificación de PyInstaller (aplicación portable, onedir)
 ├── .github/workflows/          # release.yml: compila la app portable y publica el .zip al crear un tag
 ├── packaging/windows/          # iniciar.bat (lanzador) y README.txt de la carpeta portable
-├── tools/                      # build_exe.py (compilación de la app portable) y generador de capturas
+├── tools/                      # build_exe.py (app portable), build_assets.py (ícono y logo) y capturas
 ├── docs/                       # Manual de usuario, guion de demostración, capturas y notas de versión
 ├── data/samples/               # Lugar para evidencias propias (no versionadas)
 └── cases/                      # Casos generados localmente (no versionados)

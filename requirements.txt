@@ -9,6 +9,7 @@ lxml>=5.2.0               # Procesamiento rápido y seguro del XML de cada regis
 
 # --- Interfaz gráfica (multihilo) ---
 customtkinter>=5.2.2      # GUI moderna sobre Tkinter
+Pillow>=10.0              # Logo adaptable al modo claro/oscuro (CTkImage) y generación de íconos
 tkinterdnd2>=0.4.2        # Arrastrar y soltar archivos .evtx (opcional: sin él se usa el explorador)
 
 # --- Generador de informes ---
