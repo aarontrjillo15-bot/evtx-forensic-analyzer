@@ -1,0 +1,3 @@
+# Los scripts de Windows deben conservar CRLF para que cmd.exe los interprete correctamente.
+*.bat text eol=crlf
+*.cmd text eol=crlf

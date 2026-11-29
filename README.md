@@ -8,7 +8,7 @@ la estructura de informe pericial de la norma **UNE 197010:2015**.
 > **Versión 1.0.0 (estable).** Gestión de casos con cadena de custodia, verificación
 > criptográfica PRE/POST, parser EVTX en streaming, motor de correlación MITRE ATT&CK, interfaz
 > gráfica (modo oscuro y claro) e informe técnico pericial en HTML, PDF, JSON y CSV.
-> 149 pruebas automatizadas.
+> 152 pruebas automatizadas.
 
 | Dashboard (modo oscuro) | Dashboard (modo claro) |
 |---|---|
@@ -210,9 +210,10 @@ precompilada, que no requiere instalar Python. Descarga
 
 ```
 EVTX-Forensic-Analyzer/
+├── iniciar.bat                   # lanzador recomendado (desbloquea y abre la aplicación)
 ├── EVTX-Forensic-Analyzer.exe    # ejecutable principal
 ├── _internal/                    # Python, librerías, Tcl/Tk, plantillas del informe
-└── SHA256SUMS.txt                # SHA-256 de cada archivo de la carpeta
+└── SHA256SUMS.txt                # SHA-256 de cada archivo de la carpeta (incluido iniciar.bat)
 ```
 
 1. Verifica la integridad del `.zip` comparando su SHA-256 con el publicado en la Release (y
@@ -226,19 +227,48 @@ EVTX-Forensic-Analyzer/
    ejecutes la aplicación desde dentro del `.zip` ni separes el `.exe` de su carpeta
    `_internal`: la carpeta completa es la aplicación (como en RegRipper u otras herramientas
    portables).
-3. Ejecuta `EVTX-Forensic-Analyzer\EVTX-Forensic-Analyzer.exe`. Los casos se guardan en la
-   carpeta `cases\` junto al lugar desde el que se ejecuta.
+3. **Haz doble clic en `iniciar.bat`** dentro de la carpeta extraída. Es la forma recomendada
+   de ejecutar la aplicación en Windows: el lanzador desbloquea los archivos de la carpeta y
+   abre `EVTX-Forensic-Analyzer.exe`. Los casos se guardan en la carpeta `cases\` junto al
+   lugar desde el que se ejecuta.
 
-> **Desbloqueo preventivo.** Si Windows muestra un aviso de directiva o de SmartScreen,
-> desbloquea el **`.zip` antes de extraerlo**: clic derecho sobre el archivo → **Propiedades** →
-> en la pestaña **General**, marca la casilla **Desbloquear** → **Aceptar**. Así ningún archivo
-> extraído hereda la marca de "descargado de Internet". Si ya lo extrajiste, haz lo mismo sobre
-> `EVTX-Forensic-Analyzer.exe`. Hazlo solo si el SHA-256 coincide con el publicado.
+### Por qué `iniciar.bat` (justificación forense)
+
+Windows marca cada archivo descargado de Internet con la **marca de la web** (*Mark of the
+Web*, MOTW): un flujo de datos alternativo NTFS llamado `Zone.Identifier`. SmartScreen y el
+Control de aplicaciones inteligente (Smart App Control, SAC) de Windows 11 usan esa marca para
+decidir si bloquean un ejecutable. Esta herramienta es de código abierto y **no tiene
+certificado de firma de código Authenticode**, así que, con la marca presente, Windows puede
+impedir que se cargue el `.exe` o alguna de las bibliotecas de `_internal\`.
+
+`iniciar.bat` sigue el patrón habitual de las herramientas DFIR portables (como `regrip.bat`
+en RegRipper). Ejecuta `Unblock-File` de PowerShell sobre la carpeta de la aplicación y sus
+subcarpetas, y después inicia el ejecutable:
+
+```bat
+powershell -NoProfile -Command "Get-ChildItem -LiteralPath '%~dp0' -Recurse -File | Unblock-File"
+start "" "%~dp0EVTX-Forensic-Analyzer.exe"
+```
+
+`Unblock-File` **solo elimina el flujo alternativo `Zone.Identifier`**. No modifica el
+contenido de ningún archivo, de modo que los hashes SHA-256 de `SHA256SUMS.txt` siguen
+coincidiendo antes y después de ejecutarlo; puedes comprobarlo con `Get-FileHash`. El script es
+texto plano de pocas líneas y puedes revisarlo antes de usarlo.
+
+> **Limitación honesta.** Quitar la marca de la web resuelve los bloqueos que dependen de ella,
+> pero no convierte el programa en un binario firmado. Si Smart App Control está en modo de
+> **aplicación** (*enforcement*), Windows puede seguir bloqueando binarios sin firma aunque no
+> tengan la marca, porque también evalúa la reputación del archivo en la nube. En ese caso la
+> única solución definitiva es distribuir el ejecutable firmado con un certificado de firma de
+> código; mientras tanto, usa la instalación desde el código fuente con Python (más abajo).
+
+Alternativa manual: antes de extraer, clic derecho sobre el `.zip` → **Propiedades** → pestaña
+**General** → marca la casilla **Desbloquear** → **Aceptar**. Así ningún archivo extraído hereda
+la marca. Hazlo, igual que con `iniciar.bat`, solo si el SHA-256 coincide con el publicado.
 
 La aplicación se distribuye en **modo carpeta** (`--onedir`) y no en un único `.exe`
-autoextraíble: así no extrae módulos a `%TEMP%` al arrancar, que es lo que el Control de
-aplicaciones inteligente (Smart App Control) de Windows 11 bloqueaba. Como el ejecutable no
-está firmado digitalmente, SmartScreen puede seguir mostrando un aviso la primera vez.
+autoextraíble: así no extrae módulos a `%TEMP%` al arrancar, donde Smart App Control
+bloqueaba las bibliotecas extraídas.
 
 Cada Release se compila automáticamente en GitHub Actions (`windows-latest`) al publicar un tag
 de versión, después de ejecutar la suite completa de pruebas
@@ -285,7 +315,9 @@ pip install pyinstaller && python tools/build_exe.py
 El script valida los requisitos, ejecuta `evtx_analyzer.spec` en modo `--onedir` y comprueba
 que se haya generado la carpeta `dist/EVTX-Forensic-Analyzer/` con el ejecutable
 `EVTX-Forensic-Analyzer.exe`, el directorio de dependencias `_internal/` y las plantillas del
-informe. Después escribe en ella `SHA256SUMS.txt` con el hash de cada archivo y muestra el
+informe. Copia a la raíz de la carpeta el lanzador `iniciar.bat`
+(desde `packaging/windows/`) y después escribe en ella `SHA256SUMS.txt` con el hash de cada
+archivo, incluido el lanzador, y muestra el
 SHA-256 del ejecutable. La aplicación se abre sin consola e incluye las plantillas, los temas
 de CustomTkinter, el soporte de arrastrar y soltar y las bibliotecas Tcl/Tk (`tcl8.6`,
 `tk8.6`); también admite los subcomandos de consola
@@ -444,7 +476,7 @@ pytest                                  # Windows / Linux con escritorio
 xvfb-run -a pytest                      # Linux sin pantalla (incluye las pruebas de la GUI)
 ```
 
-Las 149 pruebas cubren el núcleo forense, el parser con las muestras reales, cada detector
+Las 152 pruebas cubren el núcleo forense, el parser con las muestras reales, cada detector
 con escenarios de ataque sintéticos, el controlador, la GUI (prueba de humo y cambio de tema),
 los cuatro formatos del informe y la consola. `pyproject.toml` convierte cualquier advertencia
 en error (`filterwarnings = ["error"]`), así que la suite pasa **sin advertencias**. Sin
@@ -469,6 +501,7 @@ evtx-forensic-analyzer/
 ├── tests/                      # Pruebas (pytest) y fixtures/ con muestras .evtx documentadas
 ├── evtx_analyzer.spec          # Especificación de PyInstaller (aplicación portable, onedir)
 ├── .github/workflows/          # release.yml: compila la app portable y publica el .zip al crear un tag
+├── packaging/windows/          # iniciar.bat: lanzador que desbloquea (MOTW) y abre la app portable
 ├── tools/                      # build_exe.py (compilación de la app portable) y generador de capturas
 ├── docs/                       # Manual de usuario, guion de demostración, capturas y notas de versión
 ├── data/samples/               # Lugar para evidencias propias (no versionadas)

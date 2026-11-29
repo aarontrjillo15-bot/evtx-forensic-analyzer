@@ -9,6 +9,7 @@ Uso (desde la raíz del repositorio, con el entorno virtual activo):
 Resultado::
 
     dist/EVTX-Forensic-Analyzer/
+        iniciar.bat                      lanzador recomendado en Windows (quita la marca de la web)
         EVTX-Forensic-Analyzer.exe       ejecutable principal (sin consola)
         _internal/                       dependencias: Python, .pyd/.dll, Tcl/Tk, plantillas
         SHA256SUMS.txt                   SHA-256 de todos los archivos de la carpeta
@@ -33,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = ROOT / "evtx_analyzer.spec"
 APP_NAME = "EVTX-Forensic-Analyzer"
 SUMS_NAME = "SHA256SUMS.txt"
+LAUNCHER = ROOT / "packaging" / "windows" / "iniciar.bat"
 
 
 def app_dir(dist: Path = ROOT / "dist") -> Path:
@@ -62,6 +64,8 @@ def check_requirements() -> list[str]:
         problems.append("Tkinter no está disponible en este Python (instale Tcl/Tk).")
     if not SPEC.is_file():
         problems.append(f"No se encontró {SPEC.name}")
+    if not LAUNCHER.is_file():
+        problems.append(f"No se encontró el lanzador {LAUNCHER.relative_to(ROOT)}")
     return problems
 
 
@@ -101,6 +105,18 @@ def verify_output(folder: Path, binary: Path) -> None:
         raise SystemExit("Las plantillas del informe no se incluyeron en _internal/.")
 
 
+def add_launcher(folder: Path, launcher: Path = LAUNCHER) -> Path:
+    """Copia ``iniciar.bat`` a la raíz de la carpeta portable, junto al ejecutable.
+
+    Se copia byte a byte para conservar los saltos de línea CRLF que exige cmd.exe.
+    """
+    if not launcher.is_file():
+        raise SystemExit(f"No se encontró el lanzador {launcher}.")
+    target = folder / launcher.name
+    shutil.copyfile(launcher, target)
+    return target
+
+
 def build(keep: bool = False) -> Path:
     problems = check_requirements()
     if problems:
@@ -118,7 +134,8 @@ def build(keep: bool = False) -> Path:
     if result.returncode != 0:
         raise SystemExit(f"PyInstaller terminó con código {result.returncode}.")
     verify_output(folder, binary)
-    manifest = write_manifest(folder)
+    add_launcher(folder)
+    manifest = write_manifest(folder)          # incluye iniciar.bat
     if not keep:
         shutil.rmtree(ROOT / "build", ignore_errors=True)
     files = [p for p in folder.rglob("*") if p.is_file()]
@@ -126,6 +143,7 @@ def build(keep: bool = False) -> Path:
     print(f"\nAplicación portable: {folder.relative_to(ROOT)}/ ({len(files)} archivos, "
           f"{size_mb:.1f} MB)")
     print(f"Ejecutable: {binary.relative_to(ROOT)}")
+    print(f"Lanzador recomendado (Windows): {(folder / LAUNCHER.name).relative_to(ROOT)}")
     print(f"SHA-256 del ejecutable: {sha256(binary)}")
     print(f"Manifiesto de integridad: {manifest.relative_to(ROOT)}")
     return folder

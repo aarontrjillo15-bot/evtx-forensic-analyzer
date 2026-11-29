@@ -234,6 +234,7 @@ supera la verificación de integridad (útil en scripts).
 | *Revise los datos* | Falta un campo obligatorio o un dato tiene formato inválido | Completa los campos marcados con `*` y revisa fechas y nombres |
 | *Informe no disponible* | Aún no se ha analizado el caso | Pulsa *Analizar evidencias* primero |
 | *✕ ALTERADA* en la integridad | El archivo cambió después del registro | Documenta el hecho; no uses esa copia como evidencia |
+| *Windows protegió su PC* / bloqueo de Smart App Control (app portable) | El `.exe` y sus bibliotecas llevan la marca de la web y no están firmados | Abre la aplicación con `iniciar.bat`; si Smart App Control en modo de aplicación sigue bloqueándola, usa la instalación con Python |
 | *Can't find a usable init.tcl* (Windows) | Tkinter no encuentra Tcl/Tk desde un entorno virtual | `main.py` lo corrige solo; si persiste, define `TCL_LIBRARY` y `TK_LIBRARY` apuntando a las carpetas `tcl8.6` y `tk8.6` de tu instalación de Python, o usa la aplicación portable |
 
 ## 13. Buenas prácticas forenses
@@ -257,8 +258,9 @@ Para usar la herramienta en equipos sin Python (por ejemplo, la estación del la
    ```
 
 3. Al terminar, el script confirma que existe la carpeta `dist\EVTX-Forensic-Analyzer\` con
-   `EVTX-Forensic-Analyzer.exe` y su directorio de dependencias `_internal\`, escribe en ella
-   `SHA256SUMS.txt` con el hash de cada archivo y muestra el **SHA-256** del ejecutable. Anota
+   `EVTX-Forensic-Analyzer.exe` y su directorio de dependencias `_internal\`, copia a su raíz el
+   lanzador `iniciar.bat`, escribe en ella `SHA256SUMS.txt` con el hash de cada archivo
+   (incluido el lanzador) y muestra el **SHA-256** del ejecutable. Anota
    ese hash si vas a documentar la versión exacta de la herramienta usada en un peritaje.
 
 La aplicación se compila en **modo carpeta** (`--onedir`): no extrae nada a `%TEMP%` al
@@ -269,5 +271,28 @@ informe, los temas, el arrastrar y soltar y Tcl/Tk. Los casos se guardan en la c
 junto al lugar desde el que se ejecuta. Usa `python tools/build_exe.py --keep` para conservar la
 carpeta `build\` si necesitas revisar un error de compilación.
 
-Si descargas la versión publicada en GitHub, desbloquea el `.zip` antes de extraerlo (clic
-derecho → **Propiedades** → pestaña **General** → **Desbloquear** → **Aceptar**).
+### Ejecutar la aplicación portable: `iniciar.bat`
+
+La forma recomendada de ejecutar la aplicación en Windows es hacer **doble clic en
+`iniciar.bat`**, en la raíz de la carpeta extraída. El lanzador sigue el patrón de otras
+herramientas DFIR portables (como `regrip.bat` en RegRipper):
+
+1. Ejecuta `Unblock-File` de PowerShell sobre la carpeta de la aplicación y sus subcarpetas.
+2. Inicia `EVTX-Forensic-Analyzer.exe` con `start "" "%~dp0EVTX-Forensic-Analyzer.exe"`.
+
+**Justificación forense.** Los archivos descargados de Internet llevan la **marca de la web**
+(*Mark of the Web*): un flujo de datos alternativo NTFS llamado `Zone.Identifier`. Como la
+herramienta no tiene certificado de firma de código Authenticode, SmartScreen y el Control de
+aplicaciones inteligente (Smart App Control) pueden bloquearla por esa marca. `Unblock-File`
+solo elimina ese flujo alternativo: **no modifica el contenido de ningún archivo**, por lo que
+los hashes de `SHA256SUMS.txt` siguen coincidiendo y la integridad de la herramienta se puede
+comprobar antes y después de usar el lanzador. Ejecútalo solo después de verificar el SHA-256
+del `.zip` publicado.
+
+**Limitación.** Si Smart App Control está en modo de aplicación (*enforcement*), Windows puede
+seguir bloqueando binarios sin firma aunque ya no tengan la marca, porque también consulta su
+reputación en la nube. La solución definitiva es un ejecutable firmado; mientras tanto, usa la
+instalación desde el código fuente con Python.
+
+Alternativa manual: desbloquea el `.zip` antes de extraerlo (clic derecho → **Propiedades** →
+pestaña **General** → **Desbloquear** → **Aceptar**).

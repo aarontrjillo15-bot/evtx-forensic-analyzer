@@ -79,3 +79,35 @@ def test_docs_explain_portable_zip_and_unblock():
         assert "EVTX-Forensic-Analyzer-v1.0.0-windows-x64.zip" in text and "_internal" in text
         assert "Desbloquear" in text and "Propiedades" in text
         assert "ejecutable suelto" not in text
+
+
+def test_launcher_unblocks_folder_and_starts_exe():
+    data = build_exe.LAUNCHER.read_bytes()
+    assert build_exe.LAUNCHER == ROOT / "packaging" / "windows" / "iniciar.bat"
+    assert b"\r\n" in data and b"\n" not in data.replace(b"\r\n", b"")   # CRLF para cmd.exe
+    text = data.decode("ascii")
+    assert "Unblock-File" in text and "-Recurse" in text and "%~dp0" in text
+    assert 'start "" "%~dp0EVTX-Forensic-Analyzer.exe"' in text
+    gitattributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+    assert "*.bat text eol=crlf" in gitattributes
+
+
+def test_launcher_is_copied_and_covered_by_manifest(tmp_path):
+    app = _fake_app(tmp_path)
+    copied = build_exe.add_launcher(app)
+    assert copied == app / "iniciar.bat"
+    assert copied.read_bytes() == build_exe.LAUNCHER.read_bytes()
+    manifest = build_exe.write_manifest(app).read_text(encoding="utf-8")
+    assert f"{build_exe.sha256(copied)}  iniciar.bat" in manifest
+    with pytest.raises(SystemExit):
+        build_exe.add_launcher(app, tmp_path / "no-existe.bat")
+
+
+def test_release_and_docs_include_launcher():
+    wf = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert '"$app/iniciar.bat"' in wf
+    for doc in (ROOT / "README.md", ROOT / "docs" / "USER_GUIDE.md",
+                ROOT / "docs" / "releases" / "v1.0.0.md"):
+        text = doc.read_text(encoding="utf-8")
+        assert "iniciar.bat" in text and "Unblock-File" in text, doc.name
+        assert "Zone.Identifier" in text and "Authenticode" in text, doc.name
