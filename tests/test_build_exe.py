@@ -92,20 +92,33 @@ def test_launcher_unblocks_folder_and_starts_exe():
     assert "*.bat text eol=crlf" in gitattributes
 
 
-def test_launcher_is_copied_and_covered_by_manifest(tmp_path):
+def test_root_files_are_copied_and_covered_by_manifest(tmp_path):
     app = _fake_app(tmp_path)
-    copied = build_exe.add_launcher(app)
-    assert copied == app / "iniciar.bat"
-    assert copied.read_bytes() == build_exe.LAUNCHER.read_bytes()
+    copied = build_exe.add_root_files(app)
+    assert [p.name for p in copied] == ["iniciar.bat", "README.txt", "LICENSE.txt"]
+    assert (app / "iniciar.bat").read_bytes() == build_exe.LAUNCHER.read_bytes()
+    assert (app / "LICENSE.txt").read_bytes() == (ROOT / "LICENSE").read_bytes()
     manifest = build_exe.write_manifest(app).read_text(encoding="utf-8")
-    assert f"{build_exe.sha256(copied)}  iniciar.bat" in manifest
+    for path in copied:
+        assert f"{build_exe.sha256(path)}  {path.name}" in manifest
     with pytest.raises(SystemExit):
-        build_exe.add_launcher(app, tmp_path / "no-existe.bat")
+        build_exe.add_root_files(app, ((tmp_path / "no-existe.bat", "x.bat"),))
+
+
+def test_quick_readme_has_usage_and_integrity_notice():
+    data = build_exe.QUICK_README.read_bytes()
+    assert b"\n" not in data.replace(b"\r\n", b"")             # CRLF para el Bloc de notas
+    text = data.decode("ascii")
+    for word in ("iniciar.bat", "SHA256SUMS.txt", "Get-FileHash", "Zone.Identifier",
+                 "Authenticode", "LICENSE.txt", "_internal", "MIT"):
+        assert word in text, word
+    assert "MIT License" in (ROOT / "LICENSE").read_text(encoding="utf-8")
 
 
 def test_release_and_docs_include_launcher():
     wf = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    assert '"$app/iniciar.bat"' in wf
+    for name in ("iniciar.bat", "README.txt", "LICENSE.txt"):
+        assert f'"$app/{name}"' in wf, name
     for doc in (ROOT / "README.md", ROOT / "docs" / "USER_GUIDE.md",
                 ROOT / "docs" / "releases" / "v1.0.0.md"):
         text = doc.read_text(encoding="utf-8")

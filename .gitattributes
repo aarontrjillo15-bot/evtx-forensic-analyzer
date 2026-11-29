@@ -1,3 +1,5 @@
 # Los scripts de Windows deben conservar CRLF para que cmd.exe los interprete correctamente.
 *.bat text eol=crlf
 *.cmd text eol=crlf
+# Archivos de texto que se distribuyen en la carpeta portable de Windows
+packaging/windows/*.txt text eol=crlf

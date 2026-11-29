@@ -71,7 +71,7 @@ jobs:
         shell: pwsh
         run: |
           $app = "dist/EVTX-Forensic-Analyzer"
-          foreach ($path in "$app/iniciar.bat", "$app/EVTX-Forensic-Analyzer.exe", "$app/_internal", "$app/SHA256SUMS.txt") {
+          foreach ($path in "$app/iniciar.bat", "$app/README.txt", "$app/LICENSE.txt", "$app/EVTX-Forensic-Analyzer.exe", "$app/_internal", "$app/SHA256SUMS.txt") {
             if (-not (Test-Path $path)) { Write-Error "Falta $path"; exit 1 }
           }
           $exeHash = (Get-FileHash -Algorithm SHA256 "$app/EVTX-Forensic-Analyzer.exe").Hash.ToLower()
@@ -85,7 +85,8 @@ jobs:
         shell: pwsh
         run: |
           # El .zip contiene la carpeta EVTX-Forensic-Analyzer/ con iniciar.bat (lanzador
-          # recomendado), el .exe, _internal/ y el manifiesto SHA256SUMS.txt de todos sus archivos.
+          # recomendado), el .exe, _internal/, README.txt, LICENSE.txt y el manifiesto
+          # SHA256SUMS.txt de todos sus archivos.
           $zipName = "EVTX-Forensic-Analyzer-$env:TAG-windows-x64.zip"
           Compress-Archive -Path "dist/EVTX-Forensic-Analyzer" -DestinationPath "dist/$zipName" -CompressionLevel Optimal -Force
           $zipHash = (Get-FileHash -Algorithm SHA256 "dist/$zipName").Hash.ToLower()

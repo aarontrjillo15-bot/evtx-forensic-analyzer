@@ -259,8 +259,9 @@ Para usar la herramienta en equipos sin Python (por ejemplo, la estación del la
 
 3. Al terminar, el script confirma que existe la carpeta `dist\EVTX-Forensic-Analyzer\` con
    `EVTX-Forensic-Analyzer.exe` y su directorio de dependencias `_internal\`, copia a su raíz el
-   lanzador `iniciar.bat`, escribe en ella `SHA256SUMS.txt` con el hash de cada archivo
-   (incluido el lanzador) y muestra el **SHA-256** del ejecutable. Anota
+   lanzador `iniciar.bat`, un `README.txt` de uso rápido con el aviso de integridad forense y
+   la licencia (`LICENSE.txt`), escribe en ella `SHA256SUMS.txt` con el hash de cada archivo
+   (incluidos esos tres) y muestra el **SHA-256** del ejecutable. Anota
    ese hash si vas a documentar la versión exacta de la herramienta usada en un peritaje.
 
 La aplicación se compila en **modo carpeta** (`--onedir`): no extrae nada a `%TEMP%` al
