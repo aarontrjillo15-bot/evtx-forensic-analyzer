@@ -15,6 +15,7 @@ from ..parser.evtx_reader import EvtxReadError
 from . import settings
 from . import theme as T
 from .controller import AppController
+from .display import apply_ui_scale, fit_size
 from .widgets import (AlertDialog, Toast, apply_native_theme, emblem_image, segmented_style,
                       style_treeview)
 from .workers import Reporter, TaskRunner
@@ -69,6 +70,9 @@ class EvtxApp(_Base):
         appearance = appearance or settings.load()["appearance"]
         ctk.set_appearance_mode(appearance if appearance in T.MODES else "dark")
         super().__init__()
+        # Antes de crear widgets: escala reducida en pantallas pequeñas de Linux X11
+        # (o la indicada en EVTX_UI_SCALE).
+        self.ui_scale = apply_ui_scale(self)
         T.init_fonts(self)
         style_treeview(self)
         self.controller = controller or AppController()
@@ -77,8 +81,10 @@ class EvtxApp(_Base):
 
         self.title(f"{__app_name__} · v{__version__}")
         self._set_window_icon()
-        self.geometry("1440x900")
-        self.minsize(1180, 720)
+        # Tamaño de diseño 1440x900, limitado a la pantalla disponible (p. ej. 1024x768).
+        width, height = fit_size(self, 1440, 900, max_w=0.96, max_h=0.90)
+        self.geometry(f"{width}x{height}")
+        self.minsize(min(1180, width), min(720, height))
         self.configure(fg_color=T.BG)
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)

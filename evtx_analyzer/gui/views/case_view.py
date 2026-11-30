@@ -11,7 +11,8 @@ from ...core.case_manager import EVIDENCE_TYPES
 from ...core.evidence import EvidenceItem
 from .. import theme as T
 from ..controller import human_size
-from ..widgets import (Badge, Card, HashRow, LabeledEntry, SectionTitle, ghost_button,
+from ..widgets import (Badge, Card, HashRow, LabeledEntry, ScrollableFrame, SectionTitle,
+                       ghost_button,
                        primary_button)
 from .base import View
 
@@ -33,7 +34,7 @@ class CaseView(View):
         super().__init__(master, app)
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(0, weight=1)
-        self.scroll = ctk.CTkScrollableFrame(self, fg_color=T.BG, corner_radius=0)
+        self.scroll = ScrollableFrame(self, fg_color=T.BG, corner_radius=0)
         self.scroll.grid(row=0, column=0, sticky="nsew")
         root = self.scroll
         root.grid_columnconfigure(0, weight=5, uniform="c")

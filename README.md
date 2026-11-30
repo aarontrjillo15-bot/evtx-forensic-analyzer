@@ -305,6 +305,16 @@ python main.py
 > Usa siempre un entorno virtual: algunas distribuciones traen un `setuptools` de sistema que
 > no puede compilar la dependencia `hexdump` de python-evtx.
 
+**Pantallas pequeñas (VirtualBox, 1024x768 o menos).** En Linux X11 la interfaz reduce su
+escala de forma automática (hasta 0,75) cuando la pantalla mide menos de 1200x800, la ventana
+principal se limita al área visible y el diálogo del informe nunca supera el 85 % del alto,
+con el contenido desplazable con la rueda del ratón y los botones siempre visibles. Para fijar
+otra escala a mano, en cualquier sistema operativo:
+
+```bash
+EVTX_UI_SCALE=0.8 python main.py    # 0.6 a 2.0; en Windows: set EVTX_UI_SCALE=0.8
+```
+
 ### Aplicación portable para Windows (PyInstaller, modo carpeta)
 
 Para distribuir la herramienta a equipos sin Python, compílala con PyInstaller desde el entorno

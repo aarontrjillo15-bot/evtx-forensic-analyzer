@@ -13,7 +13,13 @@ from tkinter import filedialog
 import customtkinter as ctk
 
 from . import theme as T
-from .widgets import LabeledEntry, emblem_image, ghost_button, primary_button
+from .display import fit_size, window_scaling
+from .widgets import LabeledEntry, ScrollableFrame, emblem_image, ghost_button, primary_button
+
+PAD_X = 26
+MAX_SCREEN_H = 0.85  # alto inicial máximo: 85 % de winfo_screenheight()
+MAX_SCREEN_W = 0.95
+MIN_W, MIN_H = 560, 380
 
 FORMAT_OPTIONS = (
     ("html", "HTML", "Informe interactivo, responsive e imprimible a PDF desde el navegador"),
@@ -65,14 +71,20 @@ class ReportDialog(ctk.CTkToplevel):
         self.ctl = app.controller
         self.title("Generar informe pericial")
         self.configure(fg_color=T.SURFACE)
-        self.resizable(False, False)
+        # Redimensionable: en pantallas pequeñas (VM a 1024x768) el usuario puede ajustarla.
+        self.resizable(True, True)
         self.transient(app)
         defaults = self.ctl.report_defaults()
 
-        wrap = ctk.CTkFrame(self, fg_color="transparent")
-        wrap.pack(padx=26, pady=22, fill="both", expand=True)
-        head = ctk.CTkFrame(wrap, fg_color="transparent")
-        head.pack(fill="x")
+        # Estructura: encabezado fijo · contenido desplazable · pie fijo con las acciones.
+        # El pie se ancla en la última fila del grid, así "Generar informe" y "Cancelar"
+        # quedan siempre visibles aunque el contenido no quepa en la pantalla.
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
+
+        head = ctk.CTkFrame(self, fg_color="transparent")
+        head.grid(row=0, column=0, sticky="ew", padx=PAD_X, pady=(20, 12))
+        self.head = head
         # Badge azul con el isotipo en blanco, centrado (en ambos modos de apariencia).
         self.badge_image = emblem_image(26, on_accent=True)
         badge = ctk.CTkLabel(head, text="", image=self.badge_image, width=40, height=40,
@@ -89,10 +101,14 @@ class ReportDialog(ctk.CTkToplevel):
                      f"{len(self.ctl.result.findings)} hallazgos", font=T.font(12),
                      text_color=T.TEXT_MUTED, anchor="w").pack(anchor="w")
 
-        body = ctk.CTkFrame(wrap, fg_color="transparent")
-        body.pack(fill="both", expand=True, pady=(18, 0))
+        # Contenido central desplazable (rueda del ratón también en Linux X11).
+        self.scroll = ScrollableFrame(self, fg_color="transparent", corner_radius=0)
+        self.scroll.grid(row=1, column=0, sticky="nsew", padx=(PAD_X, PAD_X - 14))
+        body = ctk.CTkFrame(self.scroll, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=(0, 10), pady=(0, 6))
+        self.body = body
         judicial = ctk.CTkFrame(body, fg_color="transparent", width=300)
-        judicial.pack(side="left", fill="y", padx=(0, 18))
+        judicial.grid(row=0, column=0, sticky="nsew", padx=(0, 18))
         ctk.CTkLabel(judicial, text="Datos judiciales", font=T.font(12, "bold"),
                      text_color=T.TEXT_MUTED, anchor="w").pack(anchor="w", pady=(0, 2))
         self.options = self.ctl.report_options()
@@ -106,9 +122,10 @@ class ReportDialog(ctk.CTkToplevel):
             entry.pack(fill="x", pady=(6, 0))
             self.judicial_entries[key] = entry
         left = ctk.CTkFrame(body, fg_color="transparent", width=380)
-        left.pack(side="left", fill="y")
+        left.grid(row=0, column=1, sticky="nsew")
         right = ctk.CTkFrame(body, fg_color=T.SURFACE_ALT, corner_radius=10, width=250)
-        right.pack(side="left", fill="y", padx=(18, 0))
+        self.contents_panel = right
+        self._place_contents_panel(stacked=False)
 
         ctk.CTkLabel(left, text="Formatos de salida", font=T.font(12, "bold"),
                      text_color=T.TEXT_MUTED, anchor="w").pack(anchor="w", pady=(0, 6))
@@ -155,13 +172,20 @@ class ReportDialog(ctk.CTkToplevel):
                      font=T.font(12, "bold"), text_color=T.SUCCESS if ok else T.WARNING,
                      anchor="w").pack(anchor="w", padx=16, pady=(12, 14))
 
-        foot = ctk.CTkFrame(wrap, fg_color="transparent")
-        foot.pack(fill="x", pady=(20, 0))
-        ghost_button(foot, "Cancelar", self.destroy, width=100).pack(side="left")
-        primary_button(foot, "Generar informe", self._generate, width=160).pack(side="right")
+        foot_bar = ctk.CTkFrame(self, fg_color="transparent")
+        foot_bar.grid(row=2, column=0, sticky="ew")
+        ctk.CTkFrame(foot_bar, fg_color=T.BORDER, height=1, corner_radius=0).pack(fill="x")
+        foot = ctk.CTkFrame(foot_bar, fg_color="transparent")
+        foot.pack(fill="x", padx=PAD_X, pady=(12, 16))
+        self.footer = foot_bar
+        self.cancel_button = ghost_button(foot, "Cancelar", self.destroy, width=100)
+        self.cancel_button.pack(side="left")
+        self.generate_button = primary_button(foot, "Generar informe", self._generate, width=160)
+        self.generate_button.pack(side="right")
         ghost_button(foot, "👁  Previsualizar", self._preview, width=140).pack(side="right", padx=8)
 
         self.bind("<Escape>", lambda e: self.destroy())
+        self._fit_to_screen()
         self.after(50, self._center)
         self.after(80, self._grab)
 
@@ -211,6 +235,35 @@ class ReportDialog(ctk.CTkToplevel):
             self.destroy()
 
     # --- ventana -----------------------------------------------------------------------
+    def _place_contents_panel(self, stacked: bool) -> None:
+        """Panel «Contenido» a la derecha o, en pantallas estrechas, debajo del formulario."""
+        self.contents_stacked = stacked
+        self.contents_panel.grid_forget()
+        if stacked:
+            self.contents_panel.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(18, 0))
+        else:
+            self.contents_panel.grid(row=0, column=2, sticky="nsew", padx=(18, 0))
+
+    def _natural_size(self) -> tuple[int, int]:
+        """Tamaño que necesita el diálogo para mostrarlo todo, en unidades de CTk."""
+        self.update_idletasks()
+        factor = window_scaling(self) or 1.0
+        width = self.body.winfo_reqwidth() / factor + 2 * PAD_X + 24  # + barra de scroll
+        height = (self.head.winfo_reqheight() + self.body.winfo_reqheight()
+                  + self.footer.winfo_reqheight()) / factor + 20 + 12 + 6
+        return int(width), int(height)
+
+    def _fit_to_screen(self) -> None:
+        """Ajusta el tamaño inicial: nunca más del 85 % del alto ni del 95 % del ancho."""
+        width, height = self._natural_size()
+        fit_w, fit_h = fit_size(self, width, height, max_w=MAX_SCREEN_W, max_h=MAX_SCREEN_H)
+        if fit_w < width:  # no cabe a lo ancho: apilar el panel de contenido
+            self._place_contents_panel(stacked=True)
+            width, height = self._natural_size()
+            fit_w, fit_h = fit_size(self, width, height, max_w=MAX_SCREEN_W, max_h=MAX_SCREEN_H)
+        self.geometry(f"{fit_w}x{fit_h}")
+        self.minsize(min(MIN_W, fit_w), min(MIN_H, fit_h))
+
     def _grab(self):
         try:
             self.grab_set()
@@ -222,4 +275,7 @@ class ReportDialog(ctk.CTkToplevel):
         top = self.master.winfo_toplevel()
         x = top.winfo_rootx() + (top.winfo_width() - self.winfo_width()) // 2
         y = top.winfo_rooty() + (top.winfo_height() - self.winfo_height()) // 3
+        # Que el pie con los botones nunca quede fuera de la pantalla.
+        x = min(x, self.winfo_screenwidth() - self.winfo_width())
+        y = min(y, self.winfo_screenheight() - self.winfo_height() - 40)
         self.geometry(f"+{max(x, 0)}+{max(y, 0)}")

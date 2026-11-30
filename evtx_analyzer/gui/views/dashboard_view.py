@@ -8,7 +8,7 @@ from ...core.models import EventCategory, Severity
 from .. import theme as T
 from ..controller import fmt_int, human_duration
 from ..widgets import (Card, primary_button, ColumnChart, DonutChart, EmptyState, HBarChart, KpiCard, RiskGauge,
-                       SectionTitle, make_table, severity_badge)
+                       ScrollableFrame, SectionTitle, make_table, severity_badge)
 from .base import View
 
 SEV_ORDER = [Severity.CRITICAL, Severity.HIGH, Severity.MEDIUM, Severity.LOW, Severity.INFO]
@@ -23,7 +23,7 @@ class DashboardView(View):
                                 "Registre un caso, agregue evidencias .evtx y ejecute el análisis "
                                 "para ver las métricas forenses.", "Ir a Caso y evidencias",
                                 lambda: app.show("case"))
-        self.scroll = ctk.CTkScrollableFrame(self, fg_color=T.BG, corner_radius=0)
+        self.scroll = ScrollableFrame(self, fg_color=T.BG, corner_radius=0)
         self._build(self.scroll)
         self._show_empty(True)
 

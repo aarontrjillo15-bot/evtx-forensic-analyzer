@@ -45,6 +45,65 @@ _TREES: "weakref.WeakSet[ttk.Treeview]" = weakref.WeakSet()
 # Contenedores
 # ---------------------------------------------------------------------------
 
+class ScrollableFrame(ctk.CTkScrollableFrame):
+    """CTkScrollableFrame con rueda del ratón también en Linux X11.
+
+    En X11 la rueda no genera ``<MouseWheel>`` sino ``<Button-4>``/``<Button-5>``;
+    CustomTkinter 5.2.x solo escucha el primero, así que en Linux el contenido no se
+    desplazaba con la rueda. Si la versión instalada ya atiende esos botones, no se
+    añade nada (evita el doble desplazamiento).
+    """
+
+    _native_x11_wheel: Optional[bool] = None  # ¿CTk ya enlaza Button-4/5?
+    _STOP = (tk.Text, tk.Listbox, ttk.Treeview, ctk.CTkTextbox)  # se desplazan solos
+
+    def __init__(self, master, **kw):
+        super().__init__(master, **kw)
+        try:
+            if self.tk.call("tk", "windowingsystem") != "x11":
+                return
+        except tk.TclError:  # pragma: no cover
+            return
+        root = self._root()
+        installed = getattr(root, "_evtx_x11_wheel", False)
+        if ScrollableFrame._native_x11_wheel is None and not installed:
+            ScrollableFrame._native_x11_wheel = bool(self.bind_all("<Button-4>"))
+        if ScrollableFrame._native_x11_wheel:
+            return
+        self._parent_canvas.configure(yscrollincrement=30)
+        self._parent_canvas._evtx_scroll_owner = self  # rueda sobre el área vacía
+        if not installed:
+            root._evtx_x11_wheel = True
+            root.bind_all("<Button-4>", ScrollableFrame._on_x11_wheel, add="+")
+            root.bind_all("<Button-5>", ScrollableFrame._on_x11_wheel, add="+")
+
+    @classmethod
+    def owner_of(cls, widget) -> Optional["ScrollableFrame"]:
+        """Marco desplazable más cercano que contiene a ``widget`` (o None)."""
+        while widget is not None and not isinstance(widget, str):
+            if isinstance(widget, cls):
+                return widget
+            owner = getattr(widget, "_evtx_scroll_owner", None)
+            if owner is not None:
+                return owner
+            if isinstance(widget, cls._STOP):
+                return None
+            widget = getattr(widget, "master", None)
+        return None
+
+    @staticmethod
+    def _on_x11_wheel(event) -> None:
+        frame = ScrollableFrame.owner_of(event.widget)
+        if frame is None:
+            return
+        try:
+            canvas = frame._parent_canvas
+            if canvas.yview() != (0.0, 1.0):
+                canvas.yview_scroll(-1 if event.num == 4 else 1, "units")
+        except tk.TclError:
+            pass
+
+
 class Card(ctk.CTkFrame):
     """Superficie elevada con título opcional y acción a la derecha."""
 

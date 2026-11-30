@@ -7,8 +7,9 @@ import customtkinter as ctk
 from ...core.models import EvtxEvent, Severity
 from .. import theme as T
 from ..controller import TimelineQuery, fmt_int, parse_date, parse_event_ids
-from ..widgets import (Badge, EmptyState, SectionTitle, clear_entry, ghost_button, make_table,
-                       primary_button, segmented_style, severity_badge)
+from ..widgets import (Badge, EmptyState, ScrollableFrame, SectionTitle, clear_entry,
+                       ghost_button, make_table, primary_button, segmented_style,
+                       severity_badge)
 from .base import View
 
 PAGE_SIZES = ("100", "250", "500")
@@ -251,9 +252,9 @@ class TimelineView(View):
         t_det = self.tabs.add("Detalles")
         t_data = self.tabs.add("EventData")
         t_xml = self.tabs.add("XML original")
-        self.details = ctk.CTkScrollableFrame(t_det, fg_color="transparent")
+        self.details = ScrollableFrame(t_det, fg_color="transparent")
         self.details.pack(fill="both", expand=True)
-        self.data_box = ctk.CTkScrollableFrame(t_data, fg_color="transparent")
+        self.data_box = ScrollableFrame(t_data, fg_color="transparent")
         self.data_box.pack(fill="both", expand=True)
         bar = ctk.CTkFrame(t_xml, fg_color="transparent")
         bar.pack(fill="x", pady=(0, 6))

@@ -160,6 +160,11 @@ def test_report_dialog_after_analysis(tmp_path):
         assert dlg.judicial_entries["expediente"].get() == ""
         assert dlg.judicial_entries["locality"].get() == ""
         assert dlg.judicial_entries["utc_offset"].get() == "-5"
+        # Pantallas pequeñas: redimensionable, alto <= 85 % y acciones en el pie fijo.
+        assert dlg.resizable() == (True, True)
+        assert dlg.winfo_height() <= dlg.winfo_screenheight() * 0.85 + 2
+        assert dlg.generate_button.winfo_ismapped() and dlg.cancel_button.winfo_ismapped()
+        assert int(dlg.footer.grid_info()["row"]) == 2
         dlg.judicial_entries["expediente"].set("EXP-77-2026")
         assert dlg.collect_options().expediente == "EXP-77-2026"
         # Badge azul del encabezado: isotipo en blanco (misma variante en ambos modos).

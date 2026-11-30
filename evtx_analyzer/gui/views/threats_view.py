@@ -9,7 +9,8 @@ import customtkinter as ctk
 from ...core.models import Finding, Severity
 from .. import theme as T
 from ..controller import fmt_int
-from ..widgets import Badge, EmptyState, SectionTitle, ghost_button, severity_badge
+from ..widgets import (Badge, EmptyState, ScrollableFrame, SectionTitle, ghost_button,
+                       severity_badge)
 from .base import View
 
 FILTERS = [("Todos", None), ("Crítico", Severity.CRITICAL), ("Alto", Severity.HIGH),
@@ -60,7 +61,7 @@ class ThreatsView(View):
                                        text_color=T.TEXT_MUTED)
         self.techniques.pack(side="right")
 
-        self.list = ctk.CTkScrollableFrame(self, fg_color=T.BG, corner_radius=0)
+        self.list = ScrollableFrame(self, fg_color=T.BG, corner_radius=0)
         self.list.grid(row=2, column=0, sticky="nsew", padx=(20, 12), pady=(0, 16))
         self.list.grid_columnconfigure(0, weight=1)
         self.empty = EmptyState(self, "⚠", "Sin hallazgos que mostrar",
