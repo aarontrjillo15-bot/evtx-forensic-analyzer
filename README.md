@@ -19,6 +19,12 @@ la estructura de informe pericial de la norma **UNE 197010:2015**.
 [Guion de demostración](docs/GUION_DEMO.md) ·
 [Muestras de prueba](tests/fixtures/README.md)
 
+### Demostración Técnica
+
+[![Demostración Técnica](https://img.youtube.com/vi/Me29C_DiQAM/maxresdefault.jpg)](https://youtu.be/Me29C_DiQAM)
+
+> **Ver en YouTube:** [Demostración Técnica de EVTX Forensic Analyzer v1.1.0](https://youtu.be/Me29C_DiQAM)
+
 ## Contenido
 
 1. [Qué hace](#qué-hace)
