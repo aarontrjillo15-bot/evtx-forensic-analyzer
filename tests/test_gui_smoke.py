@@ -155,6 +155,8 @@ def test_report_dialog_after_analysis(tmp_path):
         a.open_report_dialog()
         a.update()
         dlg = a.report_dialog
+        dlg.update_idletasks()
+        dlg.update()
         assert dlg.selected_formats() == ["html", "pdf"]
         assert dlg.basename.get().startswith("Informe_CASO-2026-0300")
         assert dlg.judicial_entries["expediente"].get() == ""
@@ -163,7 +165,11 @@ def test_report_dialog_after_analysis(tmp_path):
         # Pantallas pequeñas: redimensionable, alto <= 85 % y acciones en el pie fijo.
         assert dlg.resizable() == (True, True)
         assert dlg.winfo_height() <= dlg.winfo_screenheight() * 0.85 + 2
-        assert dlg.generate_button.winfo_ismapped() and dlg.cancel_button.winfo_ismapped()
+        # En CI sin pantalla interactiva (Windows headless) winfo_ismapped() puede seguir en 0:
+        # se comprueba que los botones existan y estén colocados por un gestor de geometría.
+        for button in (dlg.generate_button, dlg.cancel_button):
+            assert button.winfo_exists()
+            assert bool(button.winfo_manager())
         assert int(dlg.footer.grid_info()["row"]) == 2
         dlg.judicial_entries["expediente"].set("EXP-77-2026")
         assert dlg.collect_options().expediente == "EXP-77-2026"
