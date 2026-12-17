@@ -5,7 +5,7 @@ análisis de registros de eventos de Windows (`.evtx`) y la emisión de un **inf
 con validez procesal**. Su diseño se alinea con **ISO/IEC 27037:2012**, **NIST SP 800-86** y
 la estructura de informe pericial de la norma **UNE 197010:2015**.
 
-> **Versión 1.2.0 (estable).** Gestión de casos con cadena de custodia, verificación
+> **Versión 1.2.1 (estable).** Gestión de casos con cadena de custodia, verificación
 > criptográfica PRE/POST, parser EVTX en streaming, motor de correlación MITRE ATT&CK, interfaz
 > gráfica (modo oscuro y claro) e informe técnico pericial en HTML, PDF, JSON y CSV.
 > 166 pruebas automatizadas.
@@ -23,7 +23,7 @@ la estructura de informe pericial de la norma **UNE 197010:2015**.
 
 [![Demostración Técnica](https://img.youtube.com/vi/Me29C_DiQAM/maxresdefault.jpg)](https://youtu.be/Me29C_DiQAM)
 
-> **Ver en YouTube:** [Demostración Técnica de EVTX Forensic Analyzer v1.2.0](https://youtu.be/Me29C_DiQAM)
+> **Ver en YouTube:** [Demostración Técnica de EVTX Forensic Analyzer v1.2.1](https://youtu.be/Me29C_DiQAM)
 
 ## Contenido
 
@@ -210,7 +210,7 @@ horario laboral de 07:00 a 19:00, de lunes a viernes, en hora local UTC-5 (confi
 
 La forma más rápida de usar la herramienta en Windows 10/11 es la **aplicación portable**
 precompilada, que no requiere instalar Python. Descarga
-`EVTX-Forensic-Analyzer-v1.2.0-windows-x64.zip` desde la sección de
+`EVTX-Forensic-Analyzer-v1.2.1-windows-x64.zip` desde la sección de
 [**Releases**](https://github.com/aarontrjillo15-bot/evtx-forensic-analyzer/releases). El
 `.zip` contiene la carpeta completa de la aplicación:
 
@@ -228,7 +228,7 @@ EVTX-Forensic-Analyzer/
    en el archivo `.sha256` adjunto):
 
    ```powershell
-   Get-FileHash -Algorithm SHA256 .\EVTX-Forensic-Analyzer-v1.2.0-windows-x64.zip
+   Get-FileHash -Algorithm SHA256 .\EVTX-Forensic-Analyzer-v1.2.1-windows-x64.zip
    ```
 
 2. **Extrae el `.zip` en una carpeta local**, por ejemplo `Documentos` o el Escritorio. No
@@ -379,8 +379,8 @@ y crea la Release con la carpeta completa comprimida en
 esas notas:
 
 ```bash
-git tag -a v1.2.0 -m "EVTX Forensic Analyzer 1.2.0"
-git push origin v1.2.0
+git tag -a v1.2.1 -m "EVTX Forensic Analyzer 1.2.1"
+git push origin v1.2.1
 ```
 
 ### Como paquete (opcional)

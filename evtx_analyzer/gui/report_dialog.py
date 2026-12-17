@@ -43,8 +43,10 @@ JUDICIAL_FIELDS = (
     ("requester", "Entidad solicitante (opcional)"),
     ("locality", "Localidad de emisión (opcional)"),
     ("utc_offset", "Hora local: desfase UTC (p. ej. -5)"),
+    ("expert_title", "Título o rol del firmante (opcional)"),
     ("expert_id", "Documento del perito (opcional)"),
     ("expert_license", "Registro profesional (opcional)"),
+    ("acquisition_medium", "Medio de recepción de las evidencias"),
 )
 
 
@@ -112,6 +114,16 @@ class ReportDialog(ctk.CTkToplevel):
         ctk.CTkLabel(judicial, text="Datos judiciales", font=T.font(12, "bold"),
                      text_color=T.TEXT_MUTED, anchor="w").pack(anchor="w", pady=(0, 2))
         self.options = self.ctl.report_options()
+        from ..reporting.model import REPORT_MODES
+        self._mode_labels = dict(REPORT_MODES)
+        ctk.CTkLabel(judicial, text="Tipo de informe", font=T.font(11),
+                     text_color=T.TEXT_MUTED, anchor="w").pack(anchor="w", pady=(6, 0))
+        self.report_mode = ctk.CTkOptionMenu(
+            judicial, values=list(REPORT_MODES.values()), font=T.font(12),
+            fg_color=T.SURFACE_ALT, button_color=T.SURFACE_ALT, text_color=T.TEXT)
+        self.report_mode.set(REPORT_MODES.get(self.options.report_mode,
+                                              next(iter(REPORT_MODES.values()))))
+        self.report_mode.pack(fill="x", pady=(2, 0))
         self.judicial_entries: dict[str, LabeledEntry] = {}
         for key, label in JUDICIAL_FIELDS:
             entry = LabeledEntry(judicial, label)
@@ -196,6 +208,9 @@ class ReportDialog(ctk.CTkToplevel):
         data = self.options.to_dict()
         for key, entry in self.judicial_entries.items():
             data[key] = entry.get().strip()
+        label = self.report_mode.get()
+        data["report_mode"] = next((k for k, v in self._mode_labels.items() if v == label),
+                                   data.get("report_mode"))
         return ReportOptions.from_dict(data)
 
     def selected_formats(self) -> list[str]:

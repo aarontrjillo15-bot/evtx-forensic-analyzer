@@ -21,6 +21,7 @@ AF-002      Saltos en EventRecordID (borrado o export. filtrada)    T1070
 AF-003      Periodos prolongados sin eventos                        -
 PE-001      Servicio sospechoso instalado (4697 / 7045)             T1543.003 / T1569.002
 PE-002      Servicios instalados (inventario)                       T1543.003
+PE-003      Tarea programada actualizada (4702)                     T1053.005
 PR-001      Alta en grupo privilegiado (4728 / 4732)                T1098
 AC-001      Cuenta creada (4720) / cuenta puerta trasera            T1136.001
 AC-002      Cuenta eliminada (4726) / cuenta temporal               T1531
@@ -516,6 +517,36 @@ class ServiceInstallDetector(Detector):
         return findings
 
 
+class ScheduledTaskUpdateDetector(Detector):
+    """PE-003: actualización de tareas programadas (4702), agrupada por tarea y actor."""
+
+    rule_id = "PE-003"
+    name = "Tareas programadas"
+
+    def detect(self, ctx: DetectionContext) -> list[Finding]:
+        groups: dict[tuple[str, str], list[EvtxEvent]] = defaultdict(list)
+        for ev in ctx.timeline.filter(event_ids=[4702]):
+            if ev.provider and ev.provider.lower() != "microsoft-windows-security-auditing":
+                continue
+            groups[(ev.get_field("TaskName") or "?", _actor_of(ev))].append(ev)
+        findings = []
+        for (task, actor), evs in groups.items():
+            computers = sorted({e.computer for e in evs if e.computer})
+            findings.append(make_finding(
+                "PE-003", f"Tarea programada actualizada: {task}",
+                f"'{actor or 'desconocido'}' actualizó {len(evs)} vez/veces la tarea programada "
+                f"'{task}' en {', '.join(computers) or 'n/d'} entre "
+                f"{evs[0].timestamp:%Y-%m-%d %H:%M:%S} y {evs[-1].timestamp:%Y-%m-%d %H:%M:%S} "
+                "UTC. Modificar la acción o el desencadenador de una tarea existente es una forma "
+                "discreta de persistencia o ejecución.",
+                Severity.MEDIUM, EventCategory.PERSISTENCE, evs, users=[actor],
+                mitre="T1053.005 - Scheduled Task/Job: Scheduled Task",
+                recommendation="Revisar el contenido actual de la tarea (TaskContent: acción, "
+                "usuario y desencadenador) frente a su versión legítima.",
+                task=task, updates=len(evs)))
+        return findings
+
+
 class PrivilegedGroupDetector(Detector):
     """PR-001: alta de miembros en grupos privilegiados (SID resuelto)."""
 
@@ -853,7 +884,7 @@ class DirectoryAbuseDetector(Detector):
 DEFAULT_DETECTORS: tuple[Callable[[], Detector], ...] = (
     BruteForceDetector, PasswordSprayDetector, RemoteLogonDetector,
     ExplicitCredentialsDetector, LogClearedDetector, LogGapDetector,
-    ServiceInstallDetector, PrivilegedGroupDetector, AccountLifecycleDetector,
+    ServiceInstallDetector, ScheduledTaskUpdateDetector, PrivilegedGroupDetector, AccountLifecycleDetector,
     OffHoursLogonDetector, RenamedAccountDetector, DsrmPasswordDetector,
     AuditPolicyChangeDetector, DirectoryAbuseDetector,
 )

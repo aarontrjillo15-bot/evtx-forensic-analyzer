@@ -27,6 +27,17 @@ from ..core.hash_verifier import compare_records
 from ..core.models import EventCategory, EvtxEvent, Finding, LogonType, Severity
 
 REPORT_TITLE = "Informe Técnico Pericial en Informática Forense"
+#: Título cuando el informe no es un peritaje judicial formal (análisis interno o académico).
+TECHNICAL_REPORT_TITLE = "Informe Técnico de Análisis Forense"
+
+#: Modos del informe: "pericial" emite la declaración de imparcialidad (UNE 197010) y la
+#: fórmula pericial; "academico" es un análisis técnico interno o académico sin ellas.
+REPORT_MODES = {"pericial": "Peritaje formal (UNE 197010)",
+                "academico": "Análisis técnico interno o académico"}
+DEFAULT_REPORT_MODE = "pericial"
+
+#: Descripción neutra del medio por el que se recibieron las evidencias (editable).
+DEFAULT_ACQUISITION_MEDIUM = "copias de archivos recibidas en la ruta de ingesta registrada"
 REPORT_SUBJECT = "Análisis de registros de eventos de Windows (.evtx)"
 TOOL_NAME = "EVTX Forensic Analyzer"
 STANDARDS = ("ISO/IEC 27037:2012", "NIST SP 800-86")
@@ -624,8 +635,9 @@ def _s10_recommendations(result: AnalysisResult, now: Optional[datetime] = None)
 # ---------------------------------------------------------------------------
 #: Proposiciones de la prueba que la herramienta puede responder de forma objetiva.
 PROPOSITIONS: dict[str, str] = {
-    "integrity": "¿Las evidencias digitales analizadas conservan su integridad desde su "
-                 "registro hasta la emisión del presente informe?",
+    "integrity": "¿Las evidencias digitales analizadas conservan su integridad desde el "
+                 "momento de su ingesta en la herramienta hasta la emisión del presente "
+                 "informe?",
     "accounts": "¿Existen registros de creación, habilitación o modificación de cuentas de "
                 "usuario, o de su inclusión en grupos privilegiados? En caso afirmativo, "
                 "¿qué cuentas, en qué equipo y en qué fecha?",
@@ -639,8 +651,8 @@ PROPOSITIONS: dict[str, str] = {
 }
 
 
-# Título por defecto del firmante del informe (editable en cada informe).
-DEFAULT_EXPERT_TITLE = "Estudiante de Ciberseguridad"
+# Título o rol del firmante: vacío por defecto y editable en cada informe.
+DEFAULT_EXPERT_TITLE = ""
 
 
 @dataclass
@@ -661,8 +673,19 @@ class ReportOptions:
     expert_id: str = ""                  # documento de identidad del perito (opcional)
     expert_title: str = DEFAULT_EXPERT_TITLE
     expert_license: str = ""             # registro o acreditación profesional (opcional)
+    report_mode: str = DEFAULT_REPORT_MODE   # "pericial" | "academico"
+    acquisition_medium: str = DEFAULT_ACQUISITION_MEDIUM   # cómo se recibieron las evidencias
     utc_offset: Optional[int] = None     # hora local del informe; None = la del análisis
     propositions: list[str] = field(default_factory=lambda: list(PROPOSITIONS))
+
+    @property
+    def is_expert_report(self) -> bool:
+        """Peritaje formal: declaración de imparcialidad y fórmula pericial (UNE 197010)."""
+        return self.report_mode != "academico"
+
+    @property
+    def title(self) -> str:
+        return REPORT_TITLE if self.is_expert_report else TECHNICAL_REPORT_TITLE
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -678,7 +701,11 @@ class ReportOptions:
         for name in ("authority", "salutation", "expediente", "requester", "matter", "locality",
                      "expert_id", "expert_license"):
             setattr(opts, name, str(getattr(opts, name) or "").strip())
-        opts.expert_title = str(opts.expert_title or "").strip() or DEFAULT_EXPERT_TITLE
+        opts.expert_title = str(opts.expert_title or "").strip()
+        mode = str(opts.report_mode or "").strip().lower().replace("é", "e")
+        opts.report_mode = mode if mode in REPORT_MODES else DEFAULT_REPORT_MODE
+        opts.acquisition_medium = (str(opts.acquisition_medium or "").strip()
+                                   or DEFAULT_ACQUISITION_MEDIUM)
         try:
             opts.utc_offset = (None if opts.utc_offset in (None, "")
                                else max(-12, min(14, int(opts.utc_offset))))
@@ -729,9 +756,16 @@ def _judicial(case: Case, opts: ReportOptions, generated_at: datetime, offset: i
         f"registro profesional n.º {opts.expert_license}" if opts.expert_license else "",
     ) if x)
     org = f", adscrito a {case.organization}" if case.organization else ""
-    who = f"Yo, {expert}{', ' + ident if ident else ''}{org}, en mi condición de {opts.expert_title}"
+    role = f", en mi condición de {opts.expert_title}" if opts.expert_title else ""
+    who = f"Yo, {expert}{', ' + ident if ident else ''}{org}{role}"
+    signed = f"{expert}, {opts.expert_title}" if opts.expert_title else expert
     ref = f" en el expediente {opts.expediente}" if opts.expediente else ""
-    if opts.authority:
+    if not opts.is_expert_report:
+        requester = opts.requester or case.organization
+        by = f", a solicitud de {requester}" if requester else ""
+        intro = (f"{who}, emito el presente {TECHNICAL_REPORT_TITLE} sobre los registros de "
+                 f"eventos de Windows aportados en el caso {case.case_number}{ref}{by}.")
+    elif opts.authority:
         intro = (f"{who}, comparezco ante {opts.authority} con el respeto acostumbrado para "
                  f"presentar el informe pericial correspondiente al encargo recibido{ref}.")
     else:
@@ -740,22 +774,27 @@ def _judicial(case: Case, opts: ReportOptions, generated_at: datetime, offset: i
         intro = (f"{who}, emito el presente Informe Técnico Pericial sobre los registros de "
                  f"eventos de Windows aportados en el caso {case.case_number}"
                  f"{ref}{by}.")
-    oath = ("Declaro bajo juramento que he actuado con imparcialidad y objetividad, que no me "
+    oath = "" if not opts.is_expert_report else ("Declaro bajo juramento que he actuado con imparcialidad y objetividad, que no me "
             "une relación alguna con las partes que comprometa mi independencia, y que he "
             "tenido en cuenta tanto lo que pueda favorecer como lo que sea susceptible de "
             "perjudicar a cualquiera de ellas. Las conclusiones se fundamentan exclusivamente "
             "en las evidencias digitales examinadas y en los métodos técnicos aquí descritos, "
             "de modo que cualquier otro perito pueda reproducirlas.")
-    if opts.locality:
+    if not opts.is_expert_report:
+        closing = (f"Este informe técnico se emite a los {fmt_long_date(local)}"
+                   f"{' en ' + opts.locality if opts.locality else ''}, con base exclusiva en "
+                   "las evidencias y los métodos descritos. Corresponde a un análisis técnico "
+                   "interno o académico y no constituye un dictamen pericial judicial; para "
+                   f"que conste, firmo: {signed}.")
+    elif opts.locality:
         closing = (f"Esta es mi fiel y técnica Información Pericial, que someto al más ilustrado "
                    f"dictamen de la Autoridad Competente en {opts.locality}, a los "
-                   f"{fmt_long_date(local)}, y para que conste, firmo: {expert}, "
-                   f"{opts.expert_title}.")
+                   f"{fmt_long_date(local)}, y para que conste, firmo: {signed}.")
     else:
         closing = (f"Este es mi fiel y técnico Informe Pericial, emitido a los "
                    f"{fmt_long_date(local)} con base exclusiva en las evidencias y los métodos "
                    f"descritos, que someto a la consideración de quien corresponda; y para que "
-                   f"conste, firmo: {expert}, {opts.expert_title}.")
+                   f"conste, firmo: {signed}.")
     return {
         "authority": opts.authority,
         "salutation": opts.salutation if opts.authority else "",
@@ -772,6 +811,14 @@ def _judicial(case: Case, opts: ReportOptions, generated_at: datetime, offset: i
                    "license": opts.expert_license, "organization": case.organization},
         "intro": intro,
         "oath": oath,
+        "report_mode": opts.report_mode,
+        "is_expert_report": opts.is_expert_report,
+        "kind_label": "Informe técnico pericial" if opts.is_expert_report
+        else "Informe técnico de análisis forense",
+        "expert_label": "Perito" if opts.is_expert_report else "Analista",
+        "mode_note": "" if opts.is_expert_report else (
+            "Análisis técnico interno o académico: no incluye la declaración de imparcialidad "
+            "ni la fórmula pericial de UNE 197010 y no constituye un dictamen judicial."),
         "closing_formula": closing,
     }
 
@@ -847,7 +894,8 @@ def _other_sources(case: Case, result: AnalysisResult) -> str:
     return ", ".join(sources)
 
 
-def _s4_background(case: Case, result: AnalysisResult) -> dict:
+def _s4_background(case: Case, result: AnalysisResult,
+                   opts: Optional["ReportOptions"] = None) -> dict:
     systems = [{"evidence": e.file_name, "computer": e.source_computer or "—",
                 "os": e.source_os or OS_NOT_RECORDED, "first": fmt_dt(e.first_event),
                 "last": fmt_dt(e.last_event), "records": e.total_records} for e in case.evidence]
@@ -856,6 +904,8 @@ def _s4_background(case: Case, result: AnalysisResult) -> dict:
         "observations": case.observations,
         "opened": fmt_dt(case.created_at),
         "systems": systems,
+        "acquisition_medium": (opts.acquisition_medium if opts is not None
+                               else DEFAULT_ACQUISITION_MEDIUM),
     }
 
 
@@ -868,16 +918,27 @@ REPORT_HASH_NOTE = ("El hash SHA-256 de este informe no puede incluirse dentro d
                     "nombre del archivo.")
 
 
-def _s5_sources(case: Case) -> dict:
+#: Alcance de la verificación de integridad (no cubre la etapa previa a la ingesta).
+INTEGRITY_SCOPE_NOTE = ("La integridad se verifica desde el momento de su ingesta en la "
+                        "herramienta (verificación PRE/POST). No se garantiza la integridad "
+                        "previa a la adquisición si no existen hashes calculados en el origen.")
+
+
+def acquisition_text(medium: str = DEFAULT_ACQUISITION_MEDIUM) -> str:
+    return (f"Las evidencias analizadas son {medium or DEFAULT_ACQUISITION_MEDIUM}. Cada archivo "
+            "se registró en la herramienta antes de cualquier procesamiento: se validó su "
+            "cabecera EVTX, se calcularon los hashes MD5, SHA-1 y SHA-256 (PRE) y se abrió "
+            "exclusivamente en modo de solo lectura. Al finalizar el análisis se recalcularon "
+            f"los hashes (POST). {INTEGRITY_SCOPE_NOTE}")
+
+
+def _s5_sources(case: Case, opts: Optional["ReportOptions"] = None) -> dict:
     custody = _s1_case(case)
     custody["report_hash_note"] = REPORT_HASH_NOTE
     return {
         "evidence": _s2_evidence(case),
-        "acquisition": ("Las evidencias se recibieron como copias de los registros de eventos. "
-                        "Cada archivo se registró en la herramienta antes de cualquier "
-                        "procesamiento: se validó su cabecera EVTX, se calcularon los hashes "
-                        "MD5, SHA-1 y SHA-256 (PRE) y se abrió exclusivamente en modo de solo "
-                        "lectura. Al finalizar el análisis se recalcularon los hashes (POST)."),
+        "acquisition": acquisition_text(opts.acquisition_medium if opts is not None
+                                        else DEFAULT_ACQUISITION_MEDIUM),
         "integrity": _s3_integrity(case),
         "custody": custody,
     }
@@ -909,6 +970,13 @@ def _s6_methodology(result: AnalysisResult) -> dict:
         "Verificación POST de la integridad y emisión de este informe, cuyo SHA-256 se registra "
         "en la cadena de custodia.",
     ]
+    env["parser_version"] = _pkg_version("python-evtx")
+    env["validation"] = (
+        f"Parser utilizado: python-evtx {env['parser_version']} ({TOOL_NAME} v{__version__}). "
+        "Los conteos de registros por archivo y Event ID y los hashes MD5/SHA-1/SHA-256 que "
+        "presenta este informe pueden contrastarse de forma independiente con herramientas de "
+        "referencia (p. ej. EvtxECmd o Chainsaw para los registros, y certutil, Get-FileHash "
+        "o sha256sum para los hashes).")
     env["references"] = [
         "ISO/IEC 27037:2012. Directrices para la identificación, recolección, adquisición y "
         "preservación de evidencia digital.",
@@ -1089,9 +1157,12 @@ def _answer(key: str, case: Case, result: AnalysisResult, integrity: dict, anti:
     if key == "integrity":
         if integrity["all_intact"]:
             names = ", ".join(i["file_name"] for i in integrity["items"])
-            return ("SÍ", f"Los valores MD5, SHA-1 y SHA-256 calculados antes y después del "
-                          f"análisis son idénticos para {names} (Sección 5), y la cadena de "
-                          "custodia no presenta alteraciones.", [])
+            return ("SÍ", f"Desde el momento de su ingesta en la herramienta (verificación "
+                          f"PRE/POST), los valores MD5, SHA-1 y SHA-256 calculados antes y "
+                          f"después del análisis son idénticos para {names} (Sección 5), y la "
+                          "cadena de custodia no presenta alteraciones. No se garantiza la "
+                          "integridad previa a la adquisición si no existen hashes de origen.",
+                    [])
         return ("NO CONSTA", "Al menos una evidencia carece de verificación POST o presenta "
                              "diferencias de hash (Sección 5).", [])
     if key == "accounts":
@@ -1216,13 +1287,27 @@ GLOSSARY = (
 )
 
 
+#: Marca del Anexo B para Event IDs de canales que no forman parte de la evidencia.
+CHANNEL_NOT_PRESENT = "No aplicable — canal no presente en la evidencia"
+
+
+def _catalog_rows(result: AnalysisResult) -> list[dict]:
+    present = {c.lower() for c in result.summary.channels}
+    rows = []
+    for eid, d in sorted(EVENT_CATALOG.items()):
+        applicable = not d.channel or d.channel.lower() in present
+        rows.append({"event_id": eid, "channel": d.channel, "name": d.name,
+                     "category": d.category.value, "severity": d.severity.label,
+                     "count": result.summary.by_event_id.get(eid, 0) if applicable
+                     else CHANNEL_NOT_PRESENT,
+                     "applicable": applicable})
+    return rows
+
+
 def _s11_annexes(result: AnalysisResult) -> dict:
     return {
         "glossary": [{"term": t, "definition": d} for t, d in GLOSSARY],
-        "catalog": [{"event_id": eid, "channel": d.channel, "name": d.name,
-                     "category": d.category.value, "severity": d.severity.label,
-                     "count": result.summary.by_event_id.get(eid, 0)}
-                    for eid, d in sorted(EVENT_CATALOG.items())],
+        "catalog": _catalog_rows(result),
         "sid_map": [{"sid": k, "account": v}
                     for k, v in sorted(result.resolver.to_dict().items())][:60],
         "sessions": [{"user": s.user, "computer": s.computer,
@@ -1253,7 +1338,7 @@ def build_report(case: Case, result: AnalysisResult, options: Optional[ReportOpt
     generated_at = exported_at or generated_at or datetime.now(timezone.utc)
     offset = result.config.utc_offset_hours if opts.utc_offset is None else opts.utc_offset
     judicial = _judicial(case, opts, generated_at, offset)
-    sources = _s5_sources(case)
+    sources = _s5_sources(case, opts)
     integrity = sources["integrity"]
     anti = _s9_antiforensics(case, result)
     analysis = _s7_analysis(case, result, integrity, anti, offset)
@@ -1261,7 +1346,11 @@ def build_report(case: Case, result: AnalysisResult, options: Optional[ReportOpt
     executive["chronology"] = _chronology(result, offset)
     return {
         "meta": {
-            "title": REPORT_TITLE,
+            "title": opts.title,
+            "report_mode": opts.report_mode,
+            "running_head": ("Informe pericial · Confidencial" if opts.is_expert_report
+                             else "Informe técnico · Confidencial"),
+            "norms": list(STANDARDS) + (["UNE 197010"] if opts.is_expert_report else []),
             "report_code": f"ITP-{case.case_number}",
             "tool": TOOL_NAME,
             "tool_version": __version__,
@@ -1280,7 +1369,7 @@ def build_report(case: Case, result: AnalysisResult, options: Optional[ReportOpt
         "executive": executive,
         "object": _s2_object(case, opts),
         "scope": _s3_scope(case, result, offset),
-        "background": _s4_background(case, result),
+        "background": _s4_background(case, result, opts),
         "sources": sources,
         "methodology": _s6_methodology(result),
         "analysis": analysis,

@@ -115,18 +115,24 @@ class _Styles:
     def __init__(self):
         reg, bold, ital, mono, _ = _fonts()
         self.reg, self.bold, self.mono = reg, bold, mono
-        base = dict(fontName=reg, textColor=INK, alignment=TA_LEFT)
+        # Corta las palabras largas por sus guiones (Microsoft-Windows-Security-Auditing) en
+        # lugar de partirlas en cualquier letra ("Se-curityAuditing"). Sin diccionario de
+        # silabeo: solo se usan los guiones que ya contiene el texto.
+        wrap = dict(hyphenationLang="", embeddedHyphenation=1)
+        base = dict(fontName=reg, textColor=INK, alignment=TA_LEFT, **wrap)
         self.body = ParagraphStyle("body", fontSize=10, leading=14, spaceAfter=5, **base)
         self.just = ParagraphStyle("just", parent=self.body, alignment=TA_JUSTIFY)
         self.item = ParagraphStyle("item", parent=self.just, leftIndent=14, firstLineIndent=-10,
                                    spaceAfter=3)
         self.italic = ParagraphStyle("italic", parent=self.just, fontName=ital)
         self.muted = ParagraphStyle("muted", parent=self.body, textColor=MUTED)
-        self.small = ParagraphStyle("small", fontSize=8, leading=10.3, fontName=reg, textColor=INK)
+        self.small = ParagraphStyle("small", fontSize=8, leading=10.3, fontName=reg, textColor=INK,
+                                    **wrap)
         self.small_b = ParagraphStyle("small_b", parent=self.small, fontName=bold)
         self.small_muted = ParagraphStyle("small_m", parent=self.small, textColor=FAINT)
         self.mono = ParagraphStyle("mono", fontSize=7, leading=9, fontName=mono, textColor=INK)
-        self.th = ParagraphStyle("th", fontSize=7.8, leading=9.6, fontName=bold, textColor=INK)
+        self.th = ParagraphStyle("th", fontSize=7.8, leading=9.6, fontName=bold, textColor=INK,
+                                 **wrap)
         self.h1 = ParagraphStyle("h1", fontSize=17, leading=21, fontName=bold, textColor=INK,
                                  spaceAfter=6)
         self.h2 = ParagraphStyle("h2", fontSize=13.5, leading=17, fontName=bold, textColor=INK,
@@ -196,7 +202,7 @@ class _ReportDoc(BaseDocTemplate):
                      _plain(ref)[:80])
         c.setFillColor(MUTED)
         c.drawRightString(PAGE_W - MARGIN_X, PAGE_H - 12 * mm,
-                          _plain("Informe pericial · Confidencial"))
+                          _plain(self.meta.get("running_head", "Informe pericial · Confidencial")))
         c.setFont(reg, 7)
         c.setFillColor(FAINT)
         c.drawString(MARGIN_X, 10 * mm, _plain(f"{self.meta['tool']} v{self.meta['tool_version']}"))
@@ -361,8 +367,9 @@ class _Builder:
         rows = [("Código del informe:", m["report_code"]),
                 ("Expediente / causa:", j["expediente"]), ("Caso:", m["case_number"]),
                 ("Fecha del informe:", j["date_short"] + (f", {j['locality']}" if j["locality"] else "")),
-                ("Perito:", j["expert"]["name"]), ("Entidad solicitante:", j["requester"]),
-                ("Normas:", ", ".join(m["standards"]) + ", UNE 197010")]
+                (f'{j["expert_label"]}:', j["expert"]["name"]),
+                ("Entidad solicitante:", j["requester"]),
+                ("Normas:", ", ".join(m["norms"]))]
         box = Table([[Paragraph(f"<b>{_t(k)}</b>", st.small), self.cell(v)]
                      for k, v in rows if v],
             colWidths=[30 * mm, 56 * mm])
@@ -380,12 +387,14 @@ class _Builder:
             if j["salutation"]:
                 self.p(f'<b>{_t(j["salutation"])}</b>', st.body, raw=True)
         else:
-            self.p(f'<b>{_t("INFORME TÉCNICO PERICIAL")}</b>', st.body, raw=True)
+            self.p(f'<b>{_t(j["kind_label"].upper())}</b>', st.body, raw=True)
         self.story.append(Spacer(1, 6))
         self.p(j["intro"], st.just)
         self.story.append(Spacer(1, 6))
-        oath = Table([[Paragraph("<b>" + _t("Declaración de imparcialidad.") + "</b> "
-                                 + _t(j["oath"]), st.italic)]], colWidths=[CONTENT_W])
+        label, text = (("Declaración de imparcialidad.", j["oath"]) if j["oath"]
+                       else ("Naturaleza del informe.", j["mode_note"]))
+        oath = Table([[Paragraph("<b>" + _t(label) + "</b> " + _t(text), st.italic)]],
+                     colWidths=[CONTENT_W])
         oath.setStyle(TableStyle([("LINEBEFORE", (0, 0), (0, -1), 2.5, INK),
                                   ("BACKGROUND", (0, 0), (-1, -1), SOFT),
                                   ("LEFTPADDING", (0, 0), (-1, -1), 10),
@@ -554,6 +563,8 @@ class _Builder:
         self.table(("Componente", "Versión", "Función"),
                    [(l["name"], self.cell(l["version"], self.st.mono), l["purpose"])
                     for l in m["libraries"]], (22, 14, 64))
+        self.p(f'<b>{_t("Validación de la herramienta.")}</b> {_t(m["validation"])}',
+               self.st.just, raw=True)
         self.table(("Archivo", "Leídos", "Procesados", "Errores", "Duración"),
                    [(p["file"], p["records_seen"], p["records_parsed"], p["records_failed"],
                      p["duration"]) for p in m["parse_stats"]], (40, 15, 15, 15, 15),
@@ -728,7 +739,7 @@ class _Builder:
                self.st.just, raw=True)
         self.p(c["note"], self.st.small_muted)
         sig = c["signature"]
-        lines = [f'<b>{_t(sig["name"])}</b>', _t(sig["title"])]
+        lines = [f'<b>{_t(sig["name"])}</b>'] + ([_t(sig["title"])] if sig["title"] else [])
         if sig["id"]:
             lines.append(_t(f'Documento de identidad {sig["id"]}'))
         if sig["license"]:
