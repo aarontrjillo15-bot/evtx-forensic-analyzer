@@ -85,6 +85,37 @@ _DEFINITIONS: tuple[EventDefinition, ...] = (
                     EventCategory.GROUP_MANAGEMENT, Severity.HIGH, SECURITY, PROV_SECURITY,
                     "Crítico si el grupo es Administradores: escalada de privilegios.",
                     "T1098 - Account Manipulation"),
+    # ---------------- Active Directory (controlador de dominio) ----------------
+    EventDefinition(4794, "Intento de establecer la contraseña de administrador del modo DSRM",
+                    EventCategory.ACCOUNT_MANAGEMENT, Severity.CRITICAL, SECURITY, PROV_SECURITY,
+                    "Cambio de la contraseña de la cuenta local DSRM de un controlador de "
+                    "dominio: permite persistencia con acceso administrativo al DC incluso "
+                    "fuera del dominio.", "T1098 - Account Manipulation"),
+    EventDefinition(4738, "Cuenta de usuario modificada", EventCategory.ACCOUNT_MANAGEMENT,
+                    Severity.MEDIUM, SECURITY, PROV_SECURITY,
+                    "Cambios en atributos de la cuenta (UAC, SPN, SIDHistory, expiración de "
+                    "contraseña): posible manipulación para persistencia.",
+                    "T1098 - Account Manipulation"),
+    EventDefinition(4742, "Cuenta de equipo modificada", EventCategory.ACCOUNT_MANAGEMENT,
+                    Severity.MEDIUM, SECURITY, PROV_SECURITY,
+                    "Cambios en cuentas de equipo del dominio (delegación, SPN, "
+                    "AllowedToDelegateTo): base de ataques de delegación Kerberos.",
+                    "T1098 - Account Manipulation"),
+    EventDefinition(4719, "Política de auditoría del sistema modificada",
+                    EventCategory.ANTI_FORENSICS, Severity.HIGH, SECURITY, PROV_SECURITY,
+                    "Desactivar categorías de auditoría impide registrar la actividad "
+                    "posterior del atacante.",
+                    "T1562.002 - Impair Defenses: Disable Windows Event Logging"),
+    EventDefinition(5136, "Objeto del servicio de directorio modificado",
+                    EventCategory.ACCOUNT_MANAGEMENT, Severity.MEDIUM, SECURITY, PROV_SECURITY,
+                    "Modificación de objetos de Active Directory (membresías, GPO, ACL, "
+                    "AdminSDHolder): posible persistencia o escalada en el dominio.",
+                    "T1484 - Domain or Tenant Policy Modification"),
+    EventDefinition(4662, "Operación realizada sobre un objeto del directorio",
+                    EventCategory.ACCOUNT_MANAGEMENT, Severity.INFO, SECURITY, PROV_SECURITY,
+                    "Acceso a objetos de AD; con los GUID de replicación (DS-Replication-Get-"
+                    "Changes) por una cuenta que no es un DC indica DCSync.",
+                    "T1003.006 - OS Credential Dumping: DCSync"),
     # ---------------- Antiforense ----------------
     EventDefinition(1102, "Registro de auditoría (Security) borrado",
                     EventCategory.ANTI_FORENSICS, Severity.CRITICAL, SECURITY, PROV_EVENTLOG,
@@ -108,14 +139,10 @@ _DEFINITIONS: tuple[EventDefinition, ...] = (
 #: Eventos de Security que no forman parte del catálogo de detección (no cuentan como
 #: "relevantes" ni alteran estadísticas), pero que pueden aparecer en la línea de tiempo por
 #: estar citados en un hallazgo. Se describen en lenguaje natural en lugar de con el texto
-#: genérico "Evento N (proveedor)". 4719 coincide con la evaluación antiforense (7.6).
+#: genérico "Evento N (proveedor)". Los eventos de Active Directory (4662, 4719, 4738,
+#: 4742, 4794, 5136) forman parte del catálogo principal.
 SUPPLEMENTARY_DESCRIPTIONS: dict[int, str] = {
-    4662: "Operación realizada sobre un objeto del directorio",
     4702: "Tarea programada actualizada",
-    4719: "Política de auditoría del sistema modificada",
-    4738: "Cuenta de usuario modificada",
-    4794: "Intento de establecer la contraseña de administrador del modo DSRM",
-    5136: "Objeto del servicio de directorio modificado",
 }
 
 
@@ -131,8 +158,9 @@ EVENT_CATALOG: dict[int, EventDefinition] = {d.event_id: d for d in _DEFINITIONS
 
 #: Conjuntos útiles para filtros rápidos en el parser.
 AUTH_EVENTS = frozenset({4624, 4625, 4634, 4647, 4648, 4672})
-ACCOUNT_EVENTS = frozenset({4720, 4722, 4724, 4726, 4728, 4732})
-ANTIFORENSIC_EVENTS = frozenset({1102, 104})
+ACCOUNT_EVENTS = frozenset({4720, 4722, 4724, 4726, 4728, 4732, 4738, 4742, 4794})
+DIRECTORY_EVENTS = frozenset({4662, 5136, 4742, 4794})
+ANTIFORENSIC_EVENTS = frozenset({1102, 104, 4719})
 SERVICE_EVENTS = frozenset({4697, 7045})
 ALL_RELEVANT_IDS = frozenset(EVENT_CATALOG)
 

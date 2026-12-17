@@ -11,6 +11,7 @@ modo que todos los formatos cuentan exactamente lo mismo.
 from __future__ import annotations
 
 import platform
+import re
 import sys
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field, fields
@@ -20,8 +21,8 @@ from typing import Any, Iterable, Optional
 
 from .. import __version__
 from ..analysis.engine import AnalysisResult
-from ..core.event_catalog import SUPPLEMENTARY_DESCRIPTIONS
 from ..core.case_manager import Case
+from ..core.event_catalog import EVENT_CATALOG
 from ..core.hash_verifier import compare_records
 from ..core.models import EventCategory, EvtxEvent, Finding, LogonType, Severity
 
@@ -52,8 +53,15 @@ ALGO_LABELS = {"md5": "MD5", "sha1": "SHA-1", "sha256": "SHA-256"}
 LOG_TAMPERING_EVENTS = {
     1102: "Registro de auditoría (Security) borrado",
     104: "Registro de eventos borrado (System)",
-    4719: SUPPLEMENTARY_DESCRIPTIONS[4719],
+    4719: EVENT_CATALOG[4719].name,
 }
+
+#: Texto cuando la evidencia no permite determinar el sistema operativo de origen.
+OS_NOT_RECORDED = "No registrado en el EVTX"
+
+#: Eventos y canales que solo genera un controlador de dominio.
+DC_ONLY_EVENTS = frozenset({4662, 4741, 4742, 4768, 4769, 4771, 4794, 5136, 5137, 5141})
+DC_CHANNELS = frozenset({"directory service", "dfs replication", "dns server"})
 
 ACCOUNT_CATEGORIES = {EventCategory.AUTHENTICATION, EventCategory.ACCOUNT_MANAGEMENT,
                       EventCategory.GROUP_MANAGEMENT, EventCategory.PRIVILEGE,
@@ -88,6 +96,15 @@ METHODOLOGY = (
 # ---------------------------------------------------------------------------
 # Formato
 # ---------------------------------------------------------------------------
+_SENTENCE_START = re.compile(
+    r"(^|(?<!\b[A-Za-z])(?<!\bej)(?<!\betc)(?<!\bvs)[.!?]\s+)([a-záéíóúüñ])")
+
+
+def sentence_case(text: str) -> str:
+    """Mayúscula al inicio del texto y tras cada punto final (respeta "p. ej.")."""
+    return _SENTENCE_START.sub(lambda m: m.group(1) + m.group(2).upper(), text or "")
+
+
 def fmt_dt(dt: Optional[datetime], seconds: bool = True) -> str:
     if dt is None:
         return "—"
@@ -214,7 +231,7 @@ def _s2_evidence(case: Case) -> list[dict]:
             "acquisition_host": item.acquisition_host,
             "acquisition_os": item.acquisition_os,
             "source_computer": item.source_computer or "—",
-            "source_os": item.source_os or "—",
+            "source_os": item.source_os or OS_NOT_RECORDED,
             "channels": ", ".join(item.channels) or "—",
             "first_event": fmt_dt(item.first_event),
             "last_event": fmt_dt(item.last_event),
@@ -316,14 +333,14 @@ def _chronology(result: AnalysisResult, offset: int) -> list[dict]:
         if f.severity < Severity.MEDIUM:
             continue
         evs = result.events_for(f)
-        actors = sorted({_actor(e, result) for e in evs} - {""})
+        actors = _finding_actors(f, evs, result)
         mitre = parse_mitre(f.mitre_attack)
         rows.append({
             "ref": f"H-{i:02d}", "utc": fmt_dt(f.first_seen), "local": fmt_local(f.first_seen, offset),
             "fact": f.title, "meaning": f.description, "severity": f.severity.name,
             "severity_label": f.severity.label,
             "mitre": ", ".join(t["id"] for t in mitre) or "—",
-            "actor": ", ".join(actors[:3]) or "No determinable",
+            "actor": _actor_text(f, actors[:3], "No determinable"),
             "computer": ", ".join(sorted({e.computer for e in evs})) or "—",
             "record_ids": ", ".join(map(str, f.record_ids[:6]))
                           + (f" (+{f.event_count - 6})" if f.event_count > 6 else ""),
@@ -341,7 +358,7 @@ def _s5_executive(case: Case, result: AnalysisResult) -> dict:
              "detail": f"{fmt_int(s.relevant_events)} de interés forense"},
             {"label": "Hallazgos", "value": str(len(result.findings)),
              "detail": f"{crit} críticos · {high} altos"},
-            {"label": "Usuarios únicos", "value": str(len(s.top_users)),
+            {"label": "Usuarios únicos", "value": str(len(s.accounts)),
              "detail": f"{len(s.top_source_ips)} IPs de origen"},
             {"label": "Periodo cubierto", "value": fmt_span(s.start, s.end),
              "detail": f"{fmt_dt(s.start, False)[:10]} → {fmt_dt(s.end, False)[:10]}"},
@@ -417,13 +434,13 @@ def _finding_row(result: AnalysisResult, f: Finding, offset: int = 0, ref: str =
     evs = result.events_for(f)
     sources = sorted({e.source_file for e in evs})
     event_ids = sorted({e.event_id for e in evs})
-    actors = sorted({_actor(e, result) for e in evs} - {""})
+    actors = _finding_actors(f, evs, result)
     ids = f.record_ids[:12]
     more = max(f.event_count - 12, 0)
     return {
         "ref": ref,
         "event_ids": ", ".join(map(str, event_ids)) or "—",
-        "actor": ", ".join(actors[:4]) or "No determinable con los registros aportados",
+        "actor": _actor_text(f, actors[:4]),
         "first_local": fmt_local(f.first_seen, offset),
         "last_local": fmt_local(f.last_seen, offset),
         "reproduce": (f"Abrir {', '.join(sources) or 'la evidencia'} y localizar los "
@@ -528,7 +545,7 @@ _BASE_RECOMMENDATIONS = {
                  "con los hashes SHA-256 documentados en la Sección 5, y mantener actualizada la "
                  "cadena de custodia ante cualquier acceso posterior (ISO/IEC 27037)."),
     "collect": ("Alta", "Ampliar la adquisición a registros complementarios (Sysmon, PowerShell, "
-                "TaskScheduler, controlador de dominio) y a la imagen de disco de los equipos "
+                "TaskScheduler{dc}) y a la imagen de disco de los equipos "
                 "comprometidos para confirmar el alcance."),
     "audit": ("Prevención", "Reforzar la política de auditoría (4688 con línea de comandos, 4698, "
               "4719) y reenviar los registros a un SIEM para impedir su borrado local."),
@@ -551,9 +568,11 @@ def _s10_recommendations(result: AnalysisResult) -> dict:
                 + ["preserve", "collect", "audit", "least"])
     elif s.max_severity >= Severity.MEDIUM:
         keys = ["review", "preserve", "audit"]
+    dc = "" if is_domain_controller(result) else ", controlador de dominio"
     for k in keys:
         prio, text = _BASE_RECOMMENDATIONS[k]
-        recs.append({"priority": prio, "action": text.format(hosts=hosts, users=", ".join(users)),
+        recs.append({"priority": prio,
+                     "action": text.format(hosts=hosts, users=", ".join(users), dc=dc),
                      "rules": ""})
     seen: dict[str, list[str]] = {}
     for f in result.findings:
@@ -740,7 +759,6 @@ def _s2_object(case: Case, opts: ReportOptions) -> dict:
 def _s3_scope(case: Case, result: AnalysisResult, offset: int) -> dict:
     s = result.summary
     channels = sorted({c for item in case.evidence for c in item.channels}) or sorted(s.channels)
-    from ..core.event_catalog import EVENT_CATALOG
     return {
         "items": [
             f"{len(case.evidence)} archivo(s) .evtx: "
@@ -756,7 +774,7 @@ def _s3_scope(case: Case, result: AnalysisResult, offset: int) -> dict:
             "El análisis se limita a los registros aportados; la actividad que el equipo no "
             "auditó (según su política de auditoría) no puede detectarse.",
             "No se analizaron memoria volátil, imágenes de disco ni registros de otras fuentes "
-            "(Sysmon, PowerShell, cortafuegos, controlador de dominio).",
+            f"({_other_sources(case, result)}).",
             "Las marcas de tiempo provienen del reloj del equipo de origen; se presentan en UTC "
             f"y en hora local ({utc_label(offset)}) sin corrección de deriva.",
             "Las detecciones son heurísticas con umbrales documentados (Sección 6); su "
@@ -765,9 +783,27 @@ def _s3_scope(case: Case, result: AnalysisResult, offset: int) -> dict:
     }
 
 
+def is_domain_controller(result: AnalysisResult, case: Optional[Case] = None) -> bool:
+    """La evidencia procede de un controlador de dominio (eventos o canales exclusivos)."""
+    evidence = case.evidence if case is not None else []
+    channels = {c.lower() for item in evidence for c in item.channels}
+    channels |= {c.lower() for c in result.summary.channels}
+    if channels & DC_CHANNELS:
+        return True
+    return any(eid in DC_ONLY_EVENTS for eid in result.summary.by_event_id) or any(
+        e.event_id in DC_ONLY_EVENTS for e in result.timeline)
+
+
+def _other_sources(case: Case, result: AnalysisResult) -> str:
+    sources = ["Sysmon", "PowerShell", "cortafuegos"]
+    if not is_domain_controller(result, case):
+        sources.append("controlador de dominio")
+    return ", ".join(sources)
+
+
 def _s4_background(case: Case, result: AnalysisResult) -> dict:
     systems = [{"evidence": e.file_name, "computer": e.source_computer or "—",
-                "os": e.source_os or "—", "first": fmt_dt(e.first_event),
+                "os": e.source_os or OS_NOT_RECORDED, "first": fmt_dt(e.first_event),
                 "last": fmt_dt(e.last_event), "records": e.total_records} for e in case.evidence]
     return {
         "description": case.description or "Sin descripción registrada por el solicitante.",
@@ -873,6 +909,25 @@ def _actor(ev: EvtxEvent, result: AnalysisResult) -> str:
     return ""
 
 
+#: Reglas que describen propiedades del archivo (numeración, periodos de silencio) y no
+#: acciones de una cuenta: la columna "Ejecutado por" no aplica.
+NON_ATTRIBUTABLE_RULES = frozenset({"AF-002", "AF-003"})
+NOT_APPLICABLE = "No aplicable"
+
+
+def _finding_actors(f: Finding, evs: Iterable[EvtxEvent], result: AnalysisResult) -> list[str]:
+    if f.rule_id in NON_ATTRIBUTABLE_RULES:
+        return []
+    return sorted({_actor(e, result) for e in evs} - {""})
+
+
+def _actor_text(f: Finding, actors: list[str],
+                default: str = "No determinable con los registros aportados") -> str:
+    if f.rule_id in NON_ATTRIBUTABLE_RULES:
+        return NOT_APPLICABLE
+    return ", ".join(actors) or default
+
+
 def _active_users(result: AnalysisResult, offset: int = 0) -> list[dict]:
     """Cuenta que ejecutó la acción y sesiones activas en el equipo en ese momento."""
     rows = []
@@ -880,7 +935,7 @@ def _active_users(result: AnalysisResult, offset: int = 0) -> list[dict]:
         if f.severity < Severity.HIGH:
             continue
         evs = result.events_for(f)
-        actors = sorted({_actor(e, result) for e in evs} - {""})
+        actors = _finding_actors(f, evs, result)
         computers = {e.computer for e in evs}
         active = sorted({s.user for s in result.sessions
                          if s.computer in computers and s.start <= f.last_seen
@@ -890,10 +945,29 @@ def _active_users(result: AnalysisResult, offset: int = 0) -> list[dict]:
             "severity": f.severity.name, "severity_label": f.severity.label,
             "when": fmt_dt(f.first_seen), "when_local": fmt_local(f.first_seen, offset),
             "computer": ", ".join(sorted(computers)) or "—",
-            "actor": ", ".join(actors) or "No determinable con los registros aportados",
+            "actor": _actor_text(f, actors),
             "active_sessions": ", ".join(active[:6]) or "Sin sesión interactiva reconstruida",
+            "accounts": _involved_accounts(f, evs, active, result),
         })
     return rows
+
+
+def _account_name(ev: EvtxEvent, result: AnalysisResult) -> str:
+    """Nombre corto de la cuenta que ejecutó el evento (para la Proposición 6)."""
+    user = ev.subject_user
+    if user:
+        domain = ev.get_field("SubjectDomainName")
+        full = f"{domain}\\{user}" if domain and domain != "-" else user
+        return f"SYSTEM ({user})" if user.endswith("$") else full
+    sid = ev.user_sid
+    return result.resolver.resolve(sid, default="") if sid else ""
+
+
+def _involved_accounts(f: Finding, evs: Iterable[EvtxEvent], active: Iterable[str],
+                       result: AnalysisResult) -> list[str]:
+    """Cuentas que ejecutaron el hecho más las que tenían sesión activa en ese momento."""
+    names = [] if f.rule_id in NON_ATTRIBUTABLE_RULES else [_account_name(e, result) for e in evs]
+    return [n for n in [*names, *active] if n]
 
 
 def _s7_analysis(case: Case, result: AnalysisResult, integrity: dict, anti: dict,
@@ -1007,9 +1081,19 @@ def _answer(key: str, case: Case, result: AnalysisResult, integrity: dict, anti:
         if not active:
             return ("NO APLICA", "No se identificaron hechos de severidad alta o crítica que "
                                  "requieran atribución.", [])
+        accounts: dict[str, str] = {}
+        for a in active:
+            for name in a.get("accounts", []):
+                accounts.setdefault(name.lower(), name)
+        names = sorted(accounts.values(), key=str.lower)
         parts = [f"{a['title']}: ejecutado por {a['actor']}" for a in active[:6]]
-        return ("SÍ", "; ".join(parts) + ". El detalle de sesiones activas figura en la "
-                                         "Sección 7.", sorted({a["rule_id"] for a in active}))
+        rules = sorted({a["rule_id"] for a in active})
+        basis = ("Hechos de severidad alta o crítica y cuenta que los ejecutó: " + "; ".join(parts)
+                 + ". El detalle de sesiones activas figura en la Sección 7.")
+        if not names:
+            return ("NO DETERMINABLE", basis, rules)
+        shown = ", ".join(names[:8]) + (f" (+{len(names) - 8} más)" if len(names) > 8 else "")
+        return (shown, basis, rules)
     return ("—", "", [])
 
 
@@ -1024,7 +1108,7 @@ def _s9_conclusions(case: Case, result: AnalysisResult, opts: ReportOptions, int
         verdict, basis, rules = _answer(key, case, result, integrity, anti, active)
         items.append({"ordinal": _ORDINALS[i] if i < len(_ORDINALS) else str(i + 1),
                       "n": i + 1, "proposition": PROPOSITIONS[key], "verdict": verdict,
-                      "basis": basis, "rules": ", ".join(rules)})
+                      "basis": sentence_case(basis), "rules": ", ".join(rules)})
     s = result.summary
     general = (f"Las evidencias fueron suficientes y se adquirieron y preservaron correctamente"
                if integrity["all_intact"] else
@@ -1035,7 +1119,7 @@ def _s9_conclusions(case: Case, result: AnalysisResult, opts: ReportOptions, int
         "opening": "Conforme a los resultados anteriormente expuestos, este perito llega a las "
                    "siguientes conclusiones:",
         "items": items,
-        "general": general,
+        "general": sentence_case(general),
         "note": ("Las conclusiones se circunscriben al hecho tecnológico y son reproducibles a "
                  "partir de los EventRecordID citados. La eventual responsabilidad o "
                  "calificación jurídica de los hechos corresponde a la autoridad competente."),
@@ -1069,7 +1153,6 @@ GLOSSARY = (
 
 
 def _s11_annexes(result: AnalysisResult) -> dict:
-    from ..core.event_catalog import EVENT_CATALOG
     return {
         "glossary": [{"term": t, "definition": d} for t, d in GLOSSARY],
         "catalog": [{"event_id": eid, "channel": d.channel, "name": d.name,

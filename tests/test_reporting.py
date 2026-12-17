@@ -223,9 +223,13 @@ def test_conclusions_answer_each_proposition_categorically(report):
     items = c["items"]
     assert [i["ordinal"] for i in items] == ["PRIMERA", "SEGUNDA", "TERCERA", "CUARTA",
                                              "QUINTA", "SEXTA"]
-    assert all(i["verdict"] in {"SÍ", "NO", "NO CONSTA", "INDICIOS", "NO APLICA"} for i in items)
+    assert all(i["verdict"] in {"SÍ", "NO", "NO CONSTA", "INDICIOS", "NO APLICA"}
+               for i in items[:5])
     verdicts = [i["verdict"] for i in items]
-    assert verdicts == ["SÍ", "SÍ", "SÍ", "NO", "NO", "SÍ"]
+    assert verdicts[:5] == ["SÍ", "SÍ", "SÍ", "NO", "NO"]
+    # Proposición 6: lista real de cuentas, no un "SÍ" genérico.
+    assert verdicts[5] != "SÍ" and "fsir" in verdicts[5] and "archir" in verdicts[5]
+    assert not any(i["basis"][:1].islower() for i in items)
     assert c["opening"].startswith("Conforme a los resultados")
     assert len(report["object"]["propositions"]) == len(items)
 
@@ -356,3 +360,35 @@ def test_parse_mitre_handles_multiple_and_empty():
     assert parse_mitre("") == []
     assert [t["id"] for t in parse_mitre("T1110 - Brute Force / T1078 - Valid Accounts")] == \
         ["T1110", "T1078"]
+
+
+def test_kpi_unique_users_matches_identified_accounts(analyzed, report):
+    accounts = analyzed.result.summary.accounts
+    kpi = next(k for k in report["executive"]["kpis"] if k["label"] == "Usuarios únicos")
+    assert kpi["value"] == str(len(accounts)) and accounts
+    assert not any(a.endswith("$") or a.upper().startswith("S-1-") for a in accounts)
+
+
+def test_os_not_recorded_and_pdf_text_is_clean(report, tmp_path):
+    from pypdf import PdfReader
+    assert all(s["os"] for s in report["background"]["systems"])
+    path = export_pdf(report, tmp_path / "limpio.pdf").path
+    text = " ".join(p.extract_text() for p in PdfReader(str(path)).pages)
+    if not report["background"]["systems"][0]["os"].startswith("Windows"):
+        assert "No registrado en el EVTX" in text
+    assert "$(" not in text and ")$" not in text
+    assert "(PRE = POST)" in text
+
+
+def test_limitations_omit_domain_controller_for_dc_evidence():
+    sc = Scenario()
+    sc.logon(0, "ana")
+    sc.add(4794, 60, SubjectUserName="admin", SubjectDomainName="CORP")
+    result = ForensicAnalyzer().analyze_events(sc.events)
+    rep = build_report(Case(case_number="CASO-2026-0300", case_name="DC", investigator="P"),
+                       result)
+    assert not any("controlador de dominio" in t for t in rep["scope"]["limitations"])
+    assert not any("controlador de dominio" in r["action"]
+                   for r in rep["recommendations"]["items"])
+    plain = _synthetic_report()
+    assert any("controlador de dominio" in t for t in plain["scope"]["limitations"])

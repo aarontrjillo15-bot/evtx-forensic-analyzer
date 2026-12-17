@@ -175,7 +175,7 @@
   <h3>Respuesta a las proposiciones</h3>
   <div class="table-wrap"><table>
     <thead><tr><th class="num">N.º</th><th>Proposición</th><th>Respuesta</th></tr></thead>
-    <tbody>{% for c in conclusions["items"] %}<tr><td class="num">{{ c.n }}</td><td>{{ c.proposition }}</td><td class="nowrap"><b>{{ c.verdict }}</b></td></tr>{% endfor %}</tbody>
+    <tbody>{% for c in conclusions["items"] %}<tr><td class="num">{{ c.n }}</td><td>{{ c.proposition }}</td><td{% if c.verdict|length <= 20 %} class="nowrap"{% endif %}><b>{{ c.verdict }}</b></td></tr>{% endfor %}</tbody>
   </table></div>
 </section>
 
@@ -222,7 +222,8 @@
     <tr><th>Formato</th><td>EVTX {{ ev.evtx_version }} · cabecera {% if ev.header_checksum_valid %}<span class="ok">íntegra</span>{% else %}<span class="bad">CRC inválido</span>{% endif %}{% if ev.dirty %} · <span class="warn">cierre no limpio (dirty)</span>{% endif %}</td></tr>
     <tr><th>Registro en la herramienta</th><td>{{ ev.registered_at }}, por {{ ev.registered_by }}</td></tr>
     <tr><th>Estación de análisis</th><td>{{ ev.acquisition_host }} ({{ ev.acquisition_os }})</td></tr>
-    <tr><th>Equipo de origen</th><td>{{ ev.source_computer }}{% if ev.source_os != "—" %} · {{ ev.source_os }}{% endif %}</td></tr>
+    <tr><th>Equipo de origen</th><td>{{ ev.source_computer }}</td></tr>
+    <tr><th>Sistema operativo</th><td>{{ ev.source_os }}</td></tr>
     <tr><th>Canales / registros</th><td>{{ ev.channels }} · {{ "{:,}".format(ev.total_records).replace(",", ".") }} registros</td></tr>
   </table></div>
   {% endfor %}

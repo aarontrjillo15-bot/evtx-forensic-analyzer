@@ -146,7 +146,7 @@ class DashboardView(View):
         self.k_events.set(fmt_int(s.total_events), f"{fmt_int(s.relevant_events)} de interés forense")
         self.k_critical.set(str(crit), f"{high} altas · {s.findings_total} hallazgos en total",
                             T.DANGER if crit else T.TEXT)
-        self.k_users.set(str(len(s.top_users)),
+        self.k_users.set(str(len(s.accounts)),
                          f"{len(s.top_source_ips)} IPs de origen distintas")
         span = (s.end - s.start).total_seconds() if s.start and s.end else 0
         self.k_span.set(human_duration(span) if span else "—",

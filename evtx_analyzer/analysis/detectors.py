@@ -17,7 +17,7 @@ LM-001      Accesos RDP (4624 tipo 10)                              T1021.001
 LM-002      Accesos de red (4624 tipo 3) y posible Pass-the-Hash    T1021 / T1550.002
 LM-003      Credenciales explícitas (4648) hacia otros equipos      T1021
 AF-001      Borrado de registros (1102 / 104)                       T1070.001
-AF-002      Saltos en EventRecordID (registros eliminados)          T1070
+AF-002      Saltos en EventRecordID (borrado o export. filtrada)    T1070
 AF-003      Periodos prolongados sin eventos                        -
 PE-001      Servicio sospechoso instalado (4697 / 7045)             T1543.003 / T1569.002
 PE-002      Servicios instalados (inventario)                       T1543.003
@@ -47,7 +47,7 @@ from ..core.interpretation import (
 )
 from ..core.models import EventCategory, EvtxEvent, Finding, LogonType, Severity
 from .sid_resolver import SidResolver
-from .timeline import Timeline
+from .timeline import TimeGap, Timeline
 
 
 # ---------------------------------------------------------------------------
@@ -398,7 +398,11 @@ class LogClearedDetector(Detector):
 
 
 class LogGapDetector(Detector):
-    """AF-002 / AF-003: discontinuidades en el registro."""
+    """AF-002 / AF-003: discontinuidades en el registro.
+
+    Ambas reglas describen propiedades del archivo, no acciones de una cuenta, por lo que
+    no atribuyen usuarios (``affected_users`` vacío; el informe muestra "No aplicable").
+    """
 
     rule_id = "AF-002"
     name = "Discontinuidades"
@@ -416,30 +420,47 @@ class LogGapDetector(Detector):
                     continue
                 missing = sum(b.record_id - a.record_id - 1 for a, b in holes)
                 ranges = ", ".join(f"{a.record_id + 1}-{b.record_id - 1}" for a, b in holes[:10])
+                # Un mismo registro puede delimitar dos saltos consecutivos: se cita una vez.
+                support_ids = {e.record_id for pair in holes for e in pair}
+                support = [e for e in evs if e.record_id in support_ids]
                 findings.append(make_finding(
                     "AF-002", f"Registros faltantes en {source}",
                     f"Faltan {missing} EventRecordID en {len(holes)} tramo(s) ({ranges}"
-                    f"{'...' if len(holes) > 10 else ''}). Los identificadores son secuenciales: "
-                    "un salto puede indicar eliminación selectiva o registros dañados.",
-                    Severity.MEDIUM, EventCategory.ANTI_FORENSICS,
-                    [e for pair in holes for e in pair],
+                    f"{'...' if len(holes) > 10 else ''}). Los identificadores son secuenciales "
+                    "dentro de un archivo .evtx: un salto puede deberse a la eliminación "
+                    "selectiva de registros, pero también a que el archivo aportado sea una "
+                    "exportación filtrada (p. ej. \"Guardar eventos filtrados\" del Visor de "
+                    "eventos) o a registros dañados. Por sí solo no prueba manipulación.",
+                    Severity.MEDIUM, EventCategory.ANTI_FORENSICS, support,
                     mitre="T1070 - Indicator Removal",
-                    recommendation="Contrastar con la cabecera del archivo y otros registros del "
-                    "mismo periodo.", missing_records=missing, ranges=len(holes)))
-        gaps = ctx.timeline.find_gaps(ctx.config.silence_gap)
-        if gaps:
+                    recommendation="Contrastar con la cabecera del archivo, confirmar cómo se "
+                    "obtuvo la copia (exportación completa o filtrada) y revisar otros "
+                    "registros del mismo periodo.", missing_records=missing, ranges=len(holes)))
+
+        # AF-003: los periodos de silencio se calculan por equipo y archivo, para no restar
+        # marcas de tiempo de servidores o dominios distintos.
+        groups: dict[tuple[str, str], list[EvtxEvent]] = defaultdict(list)
+        for ev in ctx.timeline:
+            groups[(ev.computer, ev.source_file)].append(ev)
+        for (computer, source), evs in sorted(groups.items()):
+            evs.sort(key=lambda e: (e.timestamp, e.record_id))
+            pairs = [(a, b) for a, b in zip(evs, evs[1:])
+                     if b.timestamp - a.timestamp >= ctx.config.silence_gap]
+            if not pairs:
+                continue
+            gaps = [TimeGap(a.timestamp, b.timestamp, a.record_id, b.record_id) for a, b in pairs]
             longest = max(gaps, key=lambda g: g.duration)
-            evs = [e for e in ctx.timeline if e.record_id in
-                   {g.before_record for g in gaps} | {g.after_record for g in gaps}]
+            support = list({id(e): e for pair in pairs for e in pair}.values())
+            where = " / ".join(x for x in (computer, source) if x) or "la evidencia"
             findings.append(make_finding(
-                "AF-003", f"{len(gaps)} periodo(s) sin actividad registrada",
-                f"Se encontraron {len(gaps)} intervalo(s) de más de {_fmt(ctx.config.silence_gap)} "
-                f"sin eventos; el más largo va de {longest.start:%Y-%m-%d %H:%M} a "
-                f"{longest.end:%Y-%m-%d %H:%M} UTC. Puede deberse a apagado del equipo, "
-                "rotación del registro o manipulación.",
-                Severity.INFO, EventCategory.ANOMALY, evs or list(ctx.timeline[:1]),
+                "AF-003", f"{len(gaps)} periodo(s) sin actividad registrada en {where}",
+                f"En {where} se encontraron {len(gaps)} intervalo(s) de más de "
+                f"{_fmt(ctx.config.silence_gap)} sin eventos; el más largo va de "
+                f"{longest.start:%Y-%m-%d %H:%M} a {longest.end:%Y-%m-%d %H:%M} UTC. Puede "
+                "deberse a apagado del equipo, rotación del registro o manipulación.",
+                Severity.INFO, EventCategory.ANOMALY, support,
                 recommendation="Correlacionar con eventos de arranque/apagado del log System.",
-                gaps=[g.to_dict() for g in gaps]))
+                gaps=[g.to_dict() for g in gaps], computer=computer, source=source))
         return findings
 
 

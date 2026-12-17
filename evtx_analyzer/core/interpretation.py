@@ -235,9 +235,13 @@ def _i4794(ev):
             "restauración de servicios de directorio (DSRM).")
 
 
+def _i4742(ev):
+    return f"{_actor(ev)} modificó la cuenta de equipo {_user(ev) or ev.get_field('TargetSid') or '?'}."
+
+
 #: Eventos complementarios (fuera del catálogo de detección) con frase propia.
 _SUPPLEMENTARY: dict[int, Callable[["EvtxEvent"], str]] = {
-    4738: _i4738, 4719: _i4719, 4662: _i4662, 5136: _i5136, 4702: _i4702, 4794: _i4794,
+    4702: _i4702,
 }
 
 
@@ -247,6 +251,8 @@ _TEMPLATES: dict[int, Callable[["EvtxEvent"], str]] = {
     4724: _account("restableció la contraseña de"), 4726: _account("eliminó"),
     4728: _group("global"), 4732: _group("local"),
     1102: _i1102, 104: _i104, 4697: _service, 7045: _service,
+    # Active Directory
+    4738: _i4738, 4742: _i4742, 4719: _i4719, 4662: _i4662, 5136: _i5136, 4794: _i4794,
 }
 
 

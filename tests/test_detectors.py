@@ -153,6 +153,29 @@ def test_record_id_gap_and_silence():
     assert found["AF-002"].extra["missing_records"] == 25
     assert found["AF-003"].severity is Severity.INFO
     assert "AF-002" not in rules(LogGapDetector().detect(ctx(sc, complete=False)))
+    assert found["AF-002"].affected_users == [] and found["AF-003"].affected_users == []
+    assert "exportación filtrada" in found["AF-002"].description
+
+
+def test_record_id_gap_support_ids_are_unique():
+    sc = Scenario()
+    sc.logon(0, "ana")
+    sc._rid += 3
+    sc.logon(10, "ana")                         # delimita dos saltos consecutivos
+    sc._rid += 3
+    sc.logon(20, "ana")
+    af = next(f for f in LogGapDetector().detect(ctx(sc)) if f.rule_id == "AF-002")
+    assert len(af.record_ids) == len(set(af.record_ids)) == 3
+
+
+def test_silence_gaps_are_computed_per_computer():
+    a, b = Scenario(computer="DC1", source="dc1.evtx"), Scenario(computer="DC2", source="dc2.evtx")
+    for i in range(6):                          # cada equipo con actividad continua...
+        a.logon(i * 3600, "ana")
+        b.logon(10 * 24 * 3600 + i * 3600, "bob")   # ...pero en fechas muy distintas
+    merged = Scenario()
+    merged.events = a.events + b.events
+    assert not [f for f in LogGapDetector().detect(ctx(merged)) if f.rule_id == "AF-003"]
 
 
 def test_services():

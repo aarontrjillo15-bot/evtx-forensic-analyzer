@@ -78,3 +78,24 @@ def test_empty_analysis():
 def test_config_serializable():
     d = DetectionConfig().to_dict()
     assert d["brute_force_window"] == "10 min" and d["business_days"] == [0, 1, 2, 3, 4]
+
+
+def test_well_known_sids_are_not_learned_from_computer_account():
+    sc = Scenario()
+    sc.add(4672, 0, SubjectUserSid="S-1-5-18", SubjectUserName="DC1$", SubjectDomainName="CORP")
+    sc.add(4624, 1, SubjectUserSid="S-1-5-20", SubjectUserName="DC1$", SubjectDomainName="CORP",
+           TargetUserName="bob", TargetDomainName="CORP")
+    r = SidResolver(sc.events)
+    assert r.resolve("S-1-5-18") == "NT AUTHORITY\\SYSTEM"
+    assert r.resolve("S-1-5-19") == "NT AUTHORITY\\LOCAL SERVICE"
+    assert r.resolve("S-1-5-20") == "NT AUTHORITY\\NETWORK SERVICE"
+
+
+def test_identified_accounts_exclude_noise():
+    sc = _attack()
+    sc.fail(900, "noexiste", "185.220.101.4", sub="0xc0000064")   # usuario inexistente
+    result = ForensicAnalyzer().analyze_events(sc.events)
+    accounts = result.summary.accounts
+    assert "CORP\\administrador" in accounts and "CORP\\noexiste" not in accounts
+    assert not any(a.endswith("$") or a.upper().startswith("S-1-") for a in accounts)
+    assert result.summary.to_dict()["unique_accounts"] == len(accounts)

@@ -8,7 +8,8 @@ no estar disponible o estar comprometido):
 * pares ``TargetSid``/``TargetUserName`` (4720, 4722, 4724, 4726);
 * pares ``TargetUserSid``/``TargetUserName`` (4624, 4625, 4634, 4648...);
 * pares ``SubjectUserSid``/``SubjectUserName`` (casi todos los eventos 46xx/47xx);
-* SIDs bien conocidos de Windows (SYSTEM, Administradores, RID 500...).
+* SIDs bien conocidos de Windows (SYSTEM, Administradores, RID 500...). SYSTEM,
+  LOCAL SERVICE y NETWORK SERVICE se resuelven siempre desde un diccionario estático.
 
 Si un SID aparece asociado a varios nombres (cuenta renombrada), se conserva
 el más reciente y se guarda el historial.
@@ -39,6 +40,14 @@ WELL_KNOWN_SIDS = {
     "S-1-5-32-558": "BUILTIN\\Performance Monitor Users",
     "S-1-5-32-559": "BUILTIN\\Performance Log Users",
     "S-1-5-32-580": "BUILTIN\\Remote Management Users",
+}
+#: Cuentas de servicio de NT AUTHORITY con nombre fijo. Se resuelven SIEMPRE desde este
+#: diccionario estático, antes que la resolución dinámica: en los eventos, S-1-5-18/-20
+#: aparecen con SubjectUserName = cuenta de equipo (p. ej. DC1$), que no es su identidad.
+STATIC_SIDS = {
+    "S-1-5-18": "NT AUTHORITY\\SYSTEM",
+    "S-1-5-19": "NT AUTHORITY\\LOCAL SERVICE",
+    "S-1-5-20": "NT AUTHORITY\\NETWORK SERVICE",
 }
 WELL_KNOWN_RIDS = {
     "500": "Administrador (cuenta integrada)",
@@ -89,6 +98,8 @@ class SidResolver:
 
     def add(self, sid: str, name: str) -> None:
         sid = sid.upper()
+        if sid in STATIC_SIDS:
+            return  # nombre fijo: no se aprende la cuenta de equipo asociada en el evento
         if self._map.get(sid) != name:
             self._map[sid] = name
             if name not in self._history[sid]:
@@ -99,6 +110,10 @@ class SidResolver:
         if not sid:
             return default or ""
         key = sid.strip().upper()
+        # Diccionario estático antes que la resolución dinámica: evita que S-1-5-18
+        # (SYSTEM) o S-1-5-20 (NETWORK SERVICE) se resuelvan como la cuenta de equipo.
+        if key in STATIC_SIDS:
+            return STATIC_SIDS[key]
         if key in self._map:
             return self._map[key]
         if key in WELL_KNOWN_SIDS:

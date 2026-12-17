@@ -65,13 +65,25 @@ def test_event_roundtrip():
 ])
 def test_supplementary_security_events_in_natural_language(event_id, fields, expected):
     from datetime import datetime, timezone
-    from evtx_analyzer.core.event_catalog import SUPPLEMENTARY_DESCRIPTIONS
+    from evtx_analyzer.core.event_catalog import EVENT_CATALOG, SUPPLEMENTARY_DESCRIPTIONS
     from evtx_analyzer.core.models import EvtxEvent
     ev = EvtxEvent(1, event_id, datetime(2026, 11, 28, tzinfo=timezone.utc), channel="Security",
                    provider="Microsoft-Windows-Security-Auditing",
                    data={"SubjectUserName": "admin", "SubjectDomainName": "CORP", **fields})
     assert ev.summary == expected
-    assert ev.description == SUPPLEMENTARY_DESCRIPTIONS[event_id]
-    assert "Evento" not in ev.summary and not ev.is_relevant   # no altera el catálogo
+    assert "Evento" not in ev.summary
+    if event_id in EVENT_CATALOG:   # eventos de Active Directory: forman parte del catálogo
+        assert ev.is_relevant and ev.description == EVENT_CATALOG[event_id].name
+    else:                           # complementario: no altera el catálogo
+        assert ev.description == SUPPLEMENTARY_DESCRIPTIONS[event_id] and not ev.is_relevant
     other = EvtxEvent(2, event_id, ev.timestamp, provider="OtroProveedor")
     assert other.description == f"Evento {event_id}"
+
+
+def test_active_directory_events_in_catalog():
+    from evtx_analyzer.core.event_catalog import EVENT_CATALOG
+    for eid in (4794, 4738, 4742, 4719, 5136, 4662):
+        assert eid in EVENT_CATALOG, eid
+    assert EVENT_CATALOG[4794].severity is Severity.CRITICAL
+    assert EVENT_CATALOG[4794].mitre_attack.startswith("T1098")
+    assert EVENT_CATALOG[4719].mitre_attack.startswith("T1562.002")

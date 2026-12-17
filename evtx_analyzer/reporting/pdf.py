@@ -30,6 +30,7 @@ from reportlab.platypus.flowables import PageBreakIfNotEmpty
 from reportlab.platypus.tableofcontents import TableOfContents
 
 from .exporters import ExportedFile, _done
+from .model import OS_NOT_RECORDED, sentence_case
 
 PAGE_W, PAGE_H = A4
 MARGIN_X = 16 * mm
@@ -468,7 +469,8 @@ class _Builder:
         self.h3("Sistemas de origen")
         self.table(("Evidencia", "Equipo", "Sistema operativo", "Primer evento", "Último evento",
                     "Registros"),
-                   [(s["evidence"], s["computer"], s["os"], s["first"], s["last"], s["records"])
+                   [(s["evidence"], s["computer"], s["os"] or OS_NOT_RECORDED, s["first"], s["last"],
+                     s["records"])
                     for s in b["systems"]], (12, 18, 22, 18, 18, 12), num_cols=(5,))
 
     def s5(self, n, title):
@@ -489,8 +491,8 @@ class _Builder:
                 ("Formato", fmt),
                 ("Registro en la herramienta", f'{ev["registered_at"]}, por {ev["registered_by"]}'),
                 ("Estación de análisis", f'{ev["acquisition_host"]} ({ev["acquisition_os"]})'),
-                ("Equipo de origen", ev["source_computer"] +
-                 (f' · {ev["source_os"]}' if ev["source_os"] != "—" else "")),
+                ("Equipo de origen", ev["source_computer"]),
+            ("Sistema operativo", ev["source_os"] or OS_NOT_RECORDED),
                 ("Canales / registros",
                  f'{ev["channels"]} · ' + f'{ev["total_records"]:,}'.replace(",", ".") + " registros"),
             ])
@@ -500,7 +502,7 @@ class _Builder:
         self.h3("5.3 Verificación de integridad (hashes PRE / POST)")
         self.p(f'<b>{_t("Dictamen:")}</b> '
                + (self.badge("ÍNTEGRAS.", OK) if it["all_intact"] else self.badge("NO DEMOSTRADA.", BAD))
-               + " " + _t(it["verdict"]), self.st.just, raw=True)
+               + " " + _t(sentence_case(it["verdict"])), self.st.just, raw=True)
         for item in it["items"]:
             block = [Paragraph(f'<b>{_t(item["evidence_id"] + " · " + item["file_name"])}</b>. '
                                + _t(f'PRE: {item["pre_at"]} · POST: {item["post_at"]}'),
@@ -715,9 +717,11 @@ class _Builder:
             ref = f' <font size="7.5" color="#555555">(Ref.: {_t(it["rules"])})</font>' if it["rules"] else ""
             self.story.append(KeepTogether([
                 Paragraph(f'<b>{_t(it["ordinal"])}.</b> <i>{_t(it["proposition"])}</i>', self.st.just),
-                Paragraph(f'<b>{_t(it["verdict"])}.</b> {_t(it["basis"])}{ref}', self.st.body),
+                Paragraph(f'<b>{_t(it["verdict"])}.</b> {_t(sentence_case(it["basis"]))}{ref}',
+                          self.st.body),
                 Spacer(1, 4)]))
-        self.p(f'<b>{_t("Valoración general.")}</b> {_t(c["general"])}', self.st.just, raw=True)
+        self.p(f'<b>{_t("Valoración general.")}</b> {_t(sentence_case(c["general"]))}',
+               self.st.just, raw=True)
         self.p(c["note"], self.st.small_muted)
         sig = c["signature"]
         lines = [f'<b>{_t(sig["name"])}</b>', _t(sig["title"])]
