@@ -161,6 +161,8 @@ class EvidenceItem:
     total_records: int = 0
     users_found: list[str] = field(default_factory=list)
     notes: str = ""
+    #: saltos de EventRecordID en los primeros registros (posible exportación filtrada)
+    looks_filtered: bool = False
 
     # --- consultas -----------------------------------------------------
     @property
@@ -182,7 +184,7 @@ class EvidenceItem:
 
     def enrich(self, *, computer: str = "", os_name: str = "", channels=None,
                first_event=None, last_event=None, total_records: int = 0,
-               users=None) -> None:
+               users=None, looks_filtered: Optional[bool] = None) -> None:
         """Completa la ficha con datos obtenidos durante el análisis."""
         self.source_computer = computer or self.source_computer
         self.source_os = os_name or self.source_os
@@ -191,6 +193,8 @@ class EvidenceItem:
         self.last_event = last_event or self.last_event
         self.total_records = total_records or self.total_records
         self.users_found = sorted(set(users or self.users_found))
+        if looks_filtered is not None:
+            self.looks_filtered = bool(looks_filtered)
 
     # --- serialización -------------------------------------------------
     def to_dict(self) -> dict:
@@ -217,6 +221,7 @@ class EvidenceItem:
             "total_records": self.total_records,
             "users_found": list(self.users_found),
             "notes": self.notes,
+            "looks_filtered": self.looks_filtered,
         }
 
     @classmethod
@@ -248,6 +253,7 @@ class EvidenceItem:
             total_records=int(data.get("total_records", 0)),
             users_found=list(data.get("users_found", [])),
             notes=data.get("notes", ""),
+            looks_filtered=bool(data.get("looks_filtered", False)),
         )
 
 

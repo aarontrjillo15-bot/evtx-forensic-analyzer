@@ -13,8 +13,8 @@ from pathlib import Path
 from typing import Iterable
 
 from .exporters import (FORMATS, ExportedFile, export_csv, export_html, export_json,
-                        file_sha256, render_html)
-from .model import SECTIONS, ReportOptions, build_report
+                        export_timestamp, file_sha256, render_html, stamp_basename)
+from .model import REPORT_HASH_NOTE, SECTIONS, ReportOptions, build_report
 
 
 def export_pdf(report: dict, path):
@@ -43,5 +43,7 @@ def generate_reports(report: dict, out_dir: str | Path, basename: str,
     return files
 
 
-__all__ = ["FORMATS", "SECTIONS", "ExportedFile", "ReportOptions", "build_report", "export_csv", "export_html",
-           "export_json", "export_pdf", "file_sha256", "generate_reports", "render_html"]
+__all__ = ["FORMATS", "REPORT_HASH_NOTE", "SECTIONS", "ExportedFile", "ReportOptions",
+           "build_report", "export_csv", "export_html", "export_json", "export_pdf",
+           "export_timestamp", "file_sha256", "generate_reports", "render_html",
+           "stamp_basename"]

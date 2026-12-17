@@ -48,6 +48,17 @@ class DashboardView(View):
         self.risk_badge_box.grid(row=0, column=1, sticky="e")
         primary_button(head, "Generar informe", self.app.open_report_dialog,
                        width=170).grid(row=0, column=2, sticky="e", padx=(12, 0))
+        # Advertencias de contaminación (varios dominios / brechas > 180 días).
+        self.warn_box = ctk.CTkFrame(head, fg_color=T.WARNING_SOFT, corner_radius=8)
+        self.warn_box.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(12, 0))
+        self.warn_box.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(self.warn_box, text="⚠", font=T.font(18), text_color=T.WARNING,
+                     width=32).grid(row=0, column=0, sticky="n", padx=(10, 4), pady=8)
+        self.warn_text = ctk.CTkLabel(self.warn_box, text="", font=T.font(12),
+                                      text_color=T.TEXT, justify="left", anchor="w",
+                                      wraplength=900)
+        self.warn_text.grid(row=0, column=1, sticky="ew", padx=(0, 12), pady=8)
+        self.warn_box.grid_remove()
 
         self.k_events = KpiCard(root, "Total de eventos", "▤", T.ACCENT)
         self.k_critical = KpiCard(root, "Alertas críticas", "⚠", T.DANGER)
@@ -119,6 +130,16 @@ class DashboardView(View):
         value.pack(side="right", padx=12)
         return value
 
+    def _show_warnings(self, res) -> None:
+        """Muestra las advertencias de contaminación de la evidencia, si las hay."""
+        warnings = list(getattr(res, "warnings", []))
+        if not warnings:
+            self.warn_box.grid_remove()
+            self.warn_text.configure(text="")
+            return
+        self.warn_text.configure(text="\n\n".join(f"{w.title}. {w.message}" for w in warnings))
+        self.warn_box.grid()
+
     # --- datos -------------------------------------------------------------------------
     def on_model_change(self, what: str) -> None:
         if what in ("result", "case"):
@@ -137,6 +158,7 @@ class DashboardView(View):
         self.subtitle.configure(
             text=f"{case.case_number} · {case.case_name} · {len(case.evidence)} evidencia(s) · "
                  f"{', '.join(sorted(s.computers)) or 'equipo no identificado'}")
+        self._show_warnings(res)
         for w in self.risk_badge_box.winfo_children():
             w.destroy()
         severity_badge(self.risk_badge_box, s.max_severity, 12).pack()

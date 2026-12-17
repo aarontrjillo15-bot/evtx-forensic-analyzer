@@ -20,6 +20,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 from ..core.models import EvtxEvent, Finding, Severity
 from ..parser.evtx_reader import EvtxReader, ParseStats, count_expected_records
+from .contamination import CROSS_DOMAIN, TIME_GAP, AnalysisWarning, detect_contamination
 from .detectors import DetectionConfig, DetectionContext, Detector, run_detectors
 from .sessions import LogonSession, build_sessions
 from .sid_resolver import SidResolver
@@ -41,6 +42,21 @@ class AnalysisResult:
     resolver: SidResolver
     config: DetectionConfig
     parse_stats: list[ParseStats] = field(default_factory=list)
+    #: advertencias sobre la coherencia de la evidencia (varios dominios, brechas > 180 días)
+    warnings: list[AnalysisWarning] = field(default_factory=list)
+
+    @property
+    def cross_domain_warning(self) -> Optional[AnalysisWarning]:
+        return next((w for w in self.warnings if w.code == CROSS_DOMAIN), None)
+
+    @property
+    def time_gap_warning(self) -> Optional[AnalysisWarning]:
+        return next((w for w in self.warnings if w.code == TIME_GAP), None)
+
+    @property
+    def filtered_files(self) -> list[str]:
+        """Archivos cuyos primeros registros presentan saltos de EventRecordID."""
+        return [os.path.basename(p.file_path) for p in self.parse_stats if p.looks_filtered]
 
     @property
     def relevant(self) -> Timeline:
@@ -65,6 +81,7 @@ class AnalysisResult:
             "sid_map": self.resolver.to_dict(),
             "detection_config": self.config.to_dict(),
             "parse_stats": [p.to_dict() for p in self.parse_stats],
+            "warnings": [w.to_dict() for w in self.warnings],
         }
 
 
@@ -89,8 +106,9 @@ class ForensicAnalyzer:
                                complete=complete)
         findings = run_detectors(ctx, self.detectors)
         summary = build_summary(timeline, findings, sessions, resolver)
+        warnings = detect_contamination(timeline)
         return AnalysisResult(timeline, sessions, findings, summary, resolver, self.config,
-                              parse_stats or [])
+                              parse_stats or [], warnings)
 
     def analyze_files(self, paths: Sequence[str | os.PathLike],
                       progress: Optional[FileProgress] = None,

@@ -236,7 +236,11 @@ def test_conclusions_answer_each_proposition_categorically(report):
 
 def test_recommendations_and_annexes(report):
     recs = report["recommendations"]["items"]
-    assert recs[0]["priority"] == "Inmediata"
+    # Las muestras terminan en 2017: incidente histórico (> 90 días) -> auditoría retrospectiva
+    # en lugar de aislamiento inmediato (v1.2.0).
+    assert report["recommendations"]["historical"] is True
+    assert recs[0]["priority"] == "Alta" and "retrospectiva" in recs[0]["action"]
+    assert not any(r["priority"] == "Inmediata" for r in recs)
     ax = report["annexes"]
     assert {g["term"] for g in ax["glossary"]} >= {"EVTX", "Cadena de custodia"}
     assert any(e["event_id"] == 4624 and e["count"] == 583 for e in ax["catalog"])

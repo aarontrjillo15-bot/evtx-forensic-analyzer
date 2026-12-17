@@ -71,6 +71,9 @@
   .card dd { margin: 0; }
   .card .head { font-size: 12.5px; margin-bottom: 2px; }
   .verdict { border: 1px solid var(--ink); padding: 10px 14px; margin: 10px 0 14px; }
+  .alert { border: 1px solid var(--warn); border-left-width: 4px; padding: 8px 14px; margin: 10px 0 14px; }
+  .alert b { color: var(--warn); }
+  .footnote { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
   .conclusion { margin: 0 0 14px; }
   .conclusion .q { font-style: italic; color: var(--muted); }
   .conclusion .a { text-align: left; }
@@ -190,6 +193,9 @@
 {# ---------------------------------------------------------------- 3 #}
 <section class="sec" id="sec-3">
   <h2>3. {{ meta.sections[2].title }}</h2>
+  {% for w in scope.warnings %}
+  <div class="alert" data-warning="{{ w.code }}"><b>Advertencia · {{ w.title }}.</b> {{ w.message }}</div>
+  {% endfor %}
   <h3>Alcance</h3>
   <ul>{% for t in scope["items"] %}<li>{{ t }}</li>{% endfor %}</ul>
   <h3>Limitaciones</h3>
@@ -246,6 +252,7 @@
     <thead><tr><th class="num">N.º</th><th>Fecha (UTC)</th><th>Responsable</th><th>Acción</th><th>Evidencia</th><th>Detalle</th><th>Hash</th></tr></thead>
     <tbody>{% for e in cu.custody %}<tr><td class="num">{{ e.sequence }}</td><td class="nowrap">{{ e.timestamp }}</td><td>{{ e.actor }}</td><td class="mono">{{ e.action }}</td><td class="mono">{{ e.evidence_id }}</td><td>{{ e.details }}</td><td class="mono">{{ e.entry_hash[:12] }}…</td></tr>{% endfor %}</tbody>
   </table></div>
+  {% if cu.report_hash_note %}<p class="footnote" id="report-hash-note">* {{ cu.report_hash_note }}</p>{% endif %}
 </section>
 
 {# ---------------------------------------------------------------- 6 #}
@@ -422,6 +429,7 @@
 {# ---------------------------------------------------------------- 10 #}
 <section class="sec" id="sec-10">
   <h2>10. {{ meta.sections[9].title }}</h2>
+  {% if recommendations.note %}<p class="alert" data-warning="HISTORICAL">{{ recommendations.note }}</p>{% endif %}
   <div class="table-wrap"><table>
     <thead><tr><th style="width:110px">Prioridad</th><th>Medida</th><th style="width:120px">Hallazgos</th></tr></thead>
     <tbody>{% for r in recommendations["items"] %}<tr><td><b>{{ r.priority }}</b></td><td>{{ r.action }}</td><td class="mono">{{ r.rules or "—" }}</td></tr>{% endfor %}</tbody>

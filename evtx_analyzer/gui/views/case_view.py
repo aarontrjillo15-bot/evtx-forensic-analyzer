@@ -10,7 +10,7 @@ import customtkinter as ctk
 from ...core.case_manager import EVIDENCE_TYPES
 from ...core.evidence import EvidenceItem
 from .. import theme as T
-from ..controller import human_size
+from ..controller import FILTERED_EXPORT_NOTICE, human_size
 from ..widgets import (Badge, Card, HashRow, LabeledEntry, ScrollableFrame, SectionTitle,
                        ghost_button,
                        primary_button)
@@ -268,6 +268,11 @@ class CaseView(View):
             Badge(badges, "DIRTY", T.WARNING, T.WARNING_SOFT).pack(side="left", padx=2)
         if h and not h.checksum_valid:
             Badge(badges, "CRC ✕", T.DANGER, T.DANGER_SOFT).pack(side="left", padx=2)
+        if item.looks_filtered:
+            Badge(badges, "FILTRADO?", T.WARNING, T.WARNING_SOFT).pack(side="left", padx=2)
+            ctk.CTkLabel(row, text=f"⚠ {FILTERED_EXPORT_NOTICE}", font=T.font(11),
+                         text_color=T.WARNING, anchor="w", justify="left").grid(
+                row=2, column=1, columnspan=2, sticky="ew", pady=(0, 8))
         res = self.ctl.integrity.get(item.evidence_id)
         if res is not None:
             Badge(badges, "✓ ÍNTEGRA" if res.is_intact else "✕ ALTERADA",

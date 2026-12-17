@@ -451,6 +451,8 @@ class _Builder:
     def s3(self, n, title):
         s = self.r["scope"]
         self.h2(n, title)
+        for w in s.get("warnings", []):
+            self.note(f"Advertencia · {w['title']}. {w['message']}", False)
         self.h3("Alcance")
         for t in s["items"]:
             self.p(f"•  {t}", self.st.item)
@@ -531,6 +533,8 @@ class _Builder:
                      e["details"], self.cell(e["entry_hash"][:12] + "…", self.st.mono))
                     for e in cu["custody"]],
                    (5, 17, 15, 17, 10, 36, 12), num_cols=(0,))
+        if cu.get("report_hash_note"):
+            self.p("* " + cu["report_hash_note"], self.st.small_muted)
 
     def s6(self, n, title):
         m = self.r["methodology"]
@@ -741,6 +745,8 @@ class _Builder:
 
     def s10(self, n, title):
         self.h2(n, title)
+        if self.r["recommendations"].get("note"):
+            self.note(self.r["recommendations"]["note"], False)
         self.table(("Prioridad", "Medida", "Hallazgos"),
                    [(self.cell(f"<b>{_t(r['priority'])}</b>", raw=True), r["action"],
                      r["rules"] or "—") for r in self.r["recommendations"]["items"]], (14, 68, 18))

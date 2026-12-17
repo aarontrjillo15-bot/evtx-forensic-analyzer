@@ -21,7 +21,8 @@ from ..core.case_manager import EVIDENCE_TYPES, Case, CaseManager, CaseValidatio
 from ..core.evidence import EvidenceItem
 from ..core.hash_verifier import HashStage, IntegrityResult
 from ..core.models import EvtxEvent, Finding, Severity
-from ..parser.evtx_reader import fetch_record_xml
+from ..parser.evtx_reader import (  # noqa: F401 - FILTERED_EXPORT_NOTICE lo usan las vistas
+    FILTERED_EXPORT_NOTICE, fetch_record_xml, probe_filtered_export)
 from .workers import Reporter
 
 
@@ -194,6 +195,10 @@ class AppController:
         if reporter:
             reporter.progress(0.0, f"Identificando {os.path.basename(path)} ({human_size(size)})")
         item = self.manager.register_evidence(case, path, progress=progress)
+        # Advertencia temprana: saltos de EventRecordID desde los primeros registros.
+        item.looks_filtered = probe_filtered_export(path)
+        if item.looks_filtered:
+            self.manager.save(case)
         self.result = None
         return item
 
@@ -293,21 +298,23 @@ class AppController:
 
     def report_defaults(self) -> dict[str, str]:
         case = self._require_case()
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M")
+        from ..reporting.exporters import STAMP_FORMAT, export_timestamp
+        stamp = export_timestamp().strftime(STAMP_FORMAT)
         return {"out_dir": str(self.manager.reports_dir(case).resolve()),
                 "basename": f"Informe_{case.case_number}_{stamp}"}
 
-    def build_report(self, options=None) -> dict:
+    def build_report(self, options=None, exported_at: Optional[datetime] = None) -> dict:
         from ..reporting import build_report
         case = self._require_case()
         if self.result is None:
             raise CaseValidationError("Ejecute el análisis antes de generar el informe pericial.")
-        return build_report(case, self.result, options or self.report_options())
+        return build_report(case, self.result, options or self.report_options(),
+                            exported_at=exported_at)
 
     def generate_report(self, formats: list[str], out_dir: str, basename: str,
                         reporter: Optional[Reporter] = None, options=None) -> list:
         """Genera el informe en los formatos pedidos y lo registra en la cadena de custodia."""
-        from ..reporting import generate_reports
+        from ..reporting import export_timestamp, generate_reports, stamp_basename
         formats = [f for f in formats if f]
         if not formats:
             raise CaseValidationError("Seleccione al menos un formato de salida.")
@@ -319,7 +326,10 @@ class AppController:
             reporter.progress(0.05, "Construyendo las 11 secciones del informe pericial")
         if options is not None:
             self.save_report_options(options)
-        report = self.build_report(options)
+        # Un único instante de emisión para el nombre del archivo, el informe y case.json.
+        exported_at = export_timestamp()
+        basename = stamp_basename(basename, exported_at)
+        report = self.build_report(options, exported_at=exported_at)
         files = []
         for i, fmt in enumerate(formats):
             if reporter:
@@ -329,7 +339,9 @@ class AppController:
         case = self._require_case()
         for f in files:
             case.log_action("INFORME_GENERADO", f"{f.path.name} ({f.format.upper()}, "
-                            f"{f.size} bytes) SHA-256={f.sha256}")
+                            f"{f.size} bytes) SHA-256={f.sha256} "
+                            f"exported_at={exported_at.isoformat()}",
+                            timestamp=exported_at)
         self.manager.save(case)
         self.notify("case")
         if reporter:

@@ -553,26 +553,54 @@ _BASE_RECOMMENDATIONS = {
               "miembros de los grupos administrativos y exigir aprobación para altas."),
     "review": ("Media", "Revisar con los responsables del sistema la legitimidad de la actividad "
                "señalada antes de cerrar el caso."),
+    # Incidente histórico o muestra de laboratorio (último evento con más de 90 días).
+    "retrospective": ("Alta", "Los hechos tienen una antigüedad de {age} días (último evento: "
+                      "{last}). En lugar de aislar de la red los equipos ({hosts}), realizar una "
+                      "auditoría retrospectiva para confirmar si el compromiso sigue activo "
+                      "(cuentas, servicios y tareas persistentes, conexiones actuales) y, solo "
+                      "si se confirman indicadores vigentes, aplicar una contención controlada "
+                      "y planificada antes de afectar la disponibilidad en producción."),
+    "credentials_review": ("Alta", "Verificar si las credenciales de las cuentas involucradas "
+                           "({users}) se rotaron desde los hechos; restablecer las que no y "
+                           "deshabilitar las que no tengan justificación."),
 }
 
+#: Antigüedad a partir de la cual los hechos se tratan como históricos (sin aislamiento).
+HISTORICAL_AGE = timedelta(days=90)
 
-def _s10_recommendations(result: AnalysisResult) -> dict:
+
+def evidence_age(result: AnalysisResult, now: datetime) -> Optional[timedelta]:
+    """Antigüedad del último evento registrado respecto a la fecha del informe."""
+    end = result.summary.end
+    return None if end is None else now - end
+
+
+def _s10_recommendations(result: AnalysisResult, now: Optional[datetime] = None) -> dict:
     s = result.summary
+    now = now or datetime.now(timezone.utc)
+    age = evidence_age(result, now)
+    historical = age is not None and age > HISTORICAL_AGE
     recs: list[dict] = []
     hosts = ", ".join(c for c, _ in s.computers.most_common(3)) or "equipos analizados"
     users = sorted({u for f in result.findings if f.severity >= Severity.HIGH
                     for u in f.affected_users})[:6]
     keys = ["preserve", "audit"]
     if s.max_severity >= Severity.HIGH:
-        keys = (["isolate"] + (["credentials"] if users else [])
-                + ["preserve", "collect", "audit", "least"])
+        if historical:
+            keys = (["retrospective"] + (["credentials_review"] if users else [])
+                    + ["preserve", "collect", "audit", "least"])
+        else:
+            keys = (["isolate"] + (["credentials"] if users else [])
+                    + ["preserve", "collect", "audit", "least"])
     elif s.max_severity >= Severity.MEDIUM:
         keys = ["review", "preserve", "audit"]
     dc = "" if is_domain_controller(result) else ", controlador de dominio"
     for k in keys:
         prio, text = _BASE_RECOMMENDATIONS[k]
         recs.append({"priority": prio,
-                     "action": text.format(hosts=hosts, users=", ".join(users), dc=dc),
+                     "action": text.format(hosts=hosts, users=", ".join(users), dc=dc,
+                                           age=age.days if age is not None else 0,
+                                           last=fmt_dt(s.end)),
                      "rules": ""})
     seen: dict[str, list[str]] = {}
     for f in result.findings:
@@ -581,7 +609,14 @@ def _s10_recommendations(result: AnalysisResult) -> dict:
     for text, rules in seen.items():
         recs.append({"priority": "Específica", "action": text,
                      "rules": ", ".join(sorted(set(rules)))})
-    return {"items": recs}
+    note = ""
+    if historical:
+        note = (f"El último evento registrado tiene {age.days} días de antigüedad respecto a la "
+                "fecha de este informe (más de 90): se trata de un incidente histórico o de "
+                "una muestra de laboratorio, por lo que las medidas de contención se plantean "
+                "como auditoría retrospectiva y no como aislamiento inmediato.")
+    return {"items": recs, "historical": historical,
+            "age_days": age.days if age is not None else None, "note": note}
 
 
 # ---------------------------------------------------------------------------
@@ -758,6 +793,11 @@ def _s2_object(case: Case, opts: ReportOptions) -> dict:
 
 def _s3_scope(case: Case, result: AnalysisResult, offset: int) -> dict:
     s = result.summary
+    warnings = [w.to_dict() for w in result.warnings]
+    filtered = [e.file_name for e in case.evidence if e.looks_filtered]
+    for name in result.filtered_files:
+        if name not in filtered:
+            filtered.append(name)
     channels = sorted({c for item in case.evidence for c in item.channels}) or sorted(s.channels)
     return {
         "items": [
@@ -779,7 +819,13 @@ def _s3_scope(case: Case, result: AnalysisResult, offset: int) -> dict:
             f"y en hora local ({utc_label(offset)}) sin corrección de deriva.",
             "Las detecciones son heurísticas con umbrales documentados (Sección 6); su "
             "valoración final corresponde a quien deba apreciar la prueba.",
+            *[f"{w['title']}: {w['message']}" for w in warnings],
+            *([f"Posible exportación filtrada ({', '.join(filtered)}): los primeros registros "
+               "presentan saltos en EventRecordID, por lo que el archivo puede no contener "
+               "todos los eventos del registro original."] if filtered else []),
         ],
+        "warnings": warnings,
+        "filtered_files": filtered,
     }
 
 
@@ -813,8 +859,18 @@ def _s4_background(case: Case, result: AnalysisResult) -> dict:
     }
 
 
+#: Nota al pie de la cadena de custodia sobre el hash del propio informe.
+REPORT_HASH_NOTE = ("El hash SHA-256 de este informe no puede incluirse dentro del propio "
+                    "archivo, porque cualquier valor insertado modificaría el contenido y, con "
+                    "él, el hash (referencia circular). Se registra externamente en la cadena "
+                    "de custodia del caso (case.json, acción INFORME_GENERADO) inmediatamente "
+                    "después de su emisión, con la misma marca de tiempo que figura en el "
+                    "nombre del archivo.")
+
+
 def _s5_sources(case: Case) -> dict:
     custody = _s1_case(case)
+    custody["report_hash_note"] = REPORT_HASH_NOTE
     return {
         "evidence": _s2_evidence(case),
         "acquisition": ("Las evidencias se recibieron como copias de los registros de eventos. "
@@ -1039,14 +1095,15 @@ def _answer(key: str, case: Case, result: AnalysisResult, integrity: dict, anti:
         return ("NO CONSTA", "Al menos una evidencia carece de verificación POST o presenta "
                              "diferencias de hash (Sección 5).", [])
     if key == "accounts":
-        fs = [f for r in ("AC-001", "AC-002", "AC-003", "PR-001", "AN-002") for f in by_rule[r]]
+        acct_rules = ("AC-001", "AC-002", "AC-003", "PR-001", "AN-002", "AD-001", "AD-003")
+        fs = [f for r in acct_rules for f in by_rule[r]]
         if not fs:
             return ("NO", "No se encontraron eventos de creación, eliminación o modificación de "
                           "cuentas ni altas en grupos privilegiados.", [])
         parts = [f"{f.title} ({fmt_dt(f.first_seen, False)})" for f in
                  sorted(fs, key=lambda f: f.first_seen)[:6]]
         return ("SÍ", "Constan los siguientes hechos: " + "; ".join(parts) + ".",
-                cite(("AC-001", "AC-002", "AC-003", "PR-001", "AN-002")))
+                cite(acct_rules))
     if key == "tools":
         sus = by_rule["PE-001"]
         if not sus:
@@ -1069,8 +1126,15 @@ def _answer(key: str, case: Case, result: AnalysisResult, integrity: dict, anti:
         return ("SÍ", "Se identificaron: " + "; ".join(parts) + ".", cite(rules))
     if key == "tampering":
         if anti["log_clears"]:
+            audit = (f" Además consta(n) {len(by_rule['AD-002'])} modificación(es) de la "
+                     "política de auditoría (4719)." if by_rule["AD-002"] else "")
             return ("SÍ", f"Se registraron {anti['log_clears']} evento(s) de borrado del registro "
-                          "(1102/104).", cite(("AF-001",)))
+                          f"(1102/104).{audit}", cite(("AF-001", "AD-002")))
+        if by_rule["AD-002"]:
+            return ("INDICIOS", f"No hay eventos de borrado, pero se modificó la política de "
+                                f"auditoría {len(by_rule['AD-002'])} vez/veces (4719), lo que "
+                                "puede impedir el registro de actividad posterior.",
+                    cite(("AD-002", "AF-002")))
         if anti["record_gaps"]:
             return ("INDICIOS", "No hay eventos de borrado, pero existen saltos en la numeración "
                                 "de EventRecordID compatibles con eliminación selectiva.",
@@ -1175,11 +1239,18 @@ def _s11_annexes(result: AnalysisResult) -> dict:
 def build_report(case: Case, result: AnalysisResult, options: Optional[ReportOptions] = None, *,
                  timeline_min_severity: Severity = Severity.HIGH,
                  timeline_limit: int = 500,
-                 generated_at: Optional[datetime] = None) -> dict:
-    """Construye el informe pericial (UNE 197010) con sus 11 secciones."""
+                 generated_at: Optional[datetime] = None,
+                 exported_at: Optional[datetime] = None) -> dict:
+    """Construye el informe pericial (UNE 197010) con sus 11 secciones.
+
+    Args:
+        generated_at / exported_at: instante único de emisión. ``exported_at`` es el
+            timestamp fijado al iniciar la exportación (nombre del archivo y entrada
+            ``INFORME_GENERADO`` de ``case.json``); si se indica, prevalece.
+    """
     opts = options or ReportOptions(authority=case.authority, expediente=case.case_reference,
                                     locality=case.locality)
-    generated_at = generated_at or datetime.now(timezone.utc)
+    generated_at = exported_at or generated_at or datetime.now(timezone.utc)
     offset = result.config.utc_offset_hours if opts.utc_offset is None else opts.utc_offset
     judicial = _judicial(case, opts, generated_at, offset)
     sources = _s5_sources(case)
@@ -1196,6 +1267,8 @@ def build_report(case: Case, result: AnalysisResult, options: Optional[ReportOpt
             "tool_version": __version__,
             "generated_at": fmt_dt(generated_at),
             "generated_at_iso": generated_at.isoformat(),
+            "exported_at": fmt_dt(generated_at),
+            "exported_at_iso": generated_at.isoformat(),
             "case_number": case.case_number,
             "case_name": case.case_name,
             "investigator": case.investigator,
@@ -1214,7 +1287,7 @@ def build_report(case: Case, result: AnalysisResult, options: Optional[ReportOpt
         "timeline": _s8_timeline(result, timeline_min_severity, timeline_limit, offset),
         "conclusions": _s9_conclusions(case, result, opts, integrity, anti,
                                        analysis["active_users"], judicial),
-        "recommendations": _s10_recommendations(result),
+        "recommendations": _s10_recommendations(result, generated_at),
         "annexes": _s11_annexes(result),
     }
 

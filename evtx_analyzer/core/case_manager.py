@@ -145,10 +145,17 @@ class Case:
 
     # --- cadena de custodia ------------------------------------------------
     def log_action(self, action: str, details: str = "", evidence_id: str = "",
-                   actor: Optional[str] = None) -> CustodyEntry:
+                   actor: Optional[str] = None,
+                   timestamp: Optional[datetime] = None) -> CustodyEntry:
+        """Añade una entrada encadenada.
+
+        Args:
+            timestamp: instante del hecho registrado (p. ej. el ``exported_at`` fijado al
+                iniciar la exportación de un informe); por defecto, el momento actual.
+        """
         previous = self.custody_log[-1].entry_hash if self.custody_log else GENESIS_HASH
         seq = len(self.custody_log) + 1
-        ts = utc_now()
+        ts = timestamp or utc_now()
         actor = actor or self.investigator
         entry = CustodyEntry(
             sequence=seq, timestamp=ts, actor=actor, action=action, details=details,

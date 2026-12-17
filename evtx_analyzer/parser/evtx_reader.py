@@ -37,6 +37,10 @@ ProgressCallback = Callable[[int, int], None]
 RecordProgressCallback = Callable[[int, int], None]
 MAX_ERRORS_KEPT = 200
 RECORD_PROGRESS_EVERY = 50
+#: Registros iniciales que se revisan para detectar una exportación filtrada.
+FILTER_PROBE_RECORDS = 100
+FILTERED_EXPORT_NOTICE = ("Este archivo contiene saltos en EventRecordID; puede tratarse de "
+                          "una exportación filtrada del Visor de Eventos.")
 
 
 class EvtxReadError(Exception):
@@ -82,6 +86,30 @@ class ParseStats:
     os_version: str = ""
     header_dirty: bool = False
     duration_seconds: float = 0.0
+    #: saltos de EventRecordID dentro de un mismo chunk en los primeros registros leídos
+    early_record_gaps: int = 0
+    _probe_seen: int = field(default=0, repr=False)
+    _probe_last: Optional[tuple[int, int]] = field(default=None, repr=False)
+
+    def _probe_record_id(self, chunk: int, record_id: Optional[int]) -> None:
+        """Revisa la secuencia de EventRecordID de los primeros ``FILTER_PROBE_RECORDS``.
+
+        Dentro de un chunk los identificadores son consecutivos en un registro completo;
+        entre chunks puede haber un salto legítimo (registro circular), por eso solo se
+        comparan registros del mismo chunk.
+        """
+        if record_id is None or self._probe_seen >= FILTER_PROBE_RECORDS:
+            return
+        self._probe_seen += 1
+        last = self._probe_last
+        if last is not None and last[0] == chunk and record_id - last[1] > 1:
+            self.early_record_gaps += 1
+        self._probe_last = (chunk, record_id)
+
+    @property
+    def looks_filtered(self) -> bool:
+        """Indicio de exportación filtrada: saltos de EventRecordID desde el inicio."""
+        return self.early_record_gaps > 0
 
     def _observe(self, ev: EvtxEvent) -> None:
         self.records_parsed += 1
@@ -126,6 +154,7 @@ class ParseStats:
             last_event=self.last_event,
             total_records=self.records_parsed,
             users=list(self.users),
+            looks_filtered=self.looks_filtered,
         )
 
     def to_dict(self) -> dict:
@@ -150,6 +179,8 @@ class ParseStats:
             "last_event": self.last_event.isoformat() if self.last_event else None,
             "os_version": self.os_version,
             "header_dirty": self.header_dirty,
+            "looks_filtered": self.looks_filtered,
+            "early_record_gaps": self.early_record_gaps,
             "duration_seconds": round(self.duration_seconds, 3),
         }
 
@@ -289,6 +320,7 @@ class EvtxReader:
                         self._record_progress(stats.records_seen,
                                               max(stats.records_expected, stats.records_seen))
                 rid, ts, offset = _record_header(record)
+                stats._probe_record_id(idx, rid)
                 try:
                     ev = normalize_record_xml(record.xml(), source, self.keep_xml,
                                               fallback_record_id=rid,
@@ -334,6 +366,27 @@ def count_expected_records(file_path: str | os.PathLike) -> int:
             return _expected_records(log.chunks())
     except Exception:
         return 0
+
+
+def probe_filtered_export(file_path: str | os.PathLike,
+                          sample: int = FILTER_PROBE_RECORDS) -> bool:
+    """Revisión rápida en la ingesta: ¿hay saltos de EventRecordID en los primeros registros?
+
+    Solo lee las cabeceras binarias de los registros (sin XML), por lo que es inmediata
+    incluso en archivos grandes. Un archivo ilegible devuelve ``False`` (el error se
+    reporta después, durante el análisis completo).
+    """
+    stats = ParseStats(file_path=str(file_path))
+    try:
+        with pyevtx.Evtx(str(file_path)) as log:
+            for idx, chunk in enumerate(log.chunks()):
+                for record in chunk.records():
+                    if stats._probe_seen >= sample:
+                        return stats.looks_filtered
+                    stats._probe_record_id(idx, _record_header(record)[0])
+    except Exception:
+        return False
+    return stats.looks_filtered
 
 
 def fetch_record_xml(file_path: str | os.PathLike, record_id: int,

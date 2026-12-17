@@ -27,6 +27,9 @@ AC-002      Cuenta eliminada (4726) / cuenta temporal               T1531
 AC-003      Habilitación o reset de contraseña por terceros         T1098
 AN-001      Inicios de sesión fuera de horario laboral              T1078
 AN-002      Cuenta renombrada (un SID con varios nombres)           T1036
+AD-001      Cambio de la contraseña DSRM de un DC (4794)            T1098
+AD-002      Política de auditoría modificada (4719)                 T1562.002
+AD-003      Objetos de AD modificados (5136) / DCSync (4662)        T1484 / T1003.006
 =========== ======================================================= ===========
 """
 
@@ -450,7 +453,9 @@ class LogGapDetector(Detector):
                 continue
             gaps = [TimeGap(a.timestamp, b.timestamp, a.record_id, b.record_id) for a, b in pairs]
             longest = max(gaps, key=lambda g: g.duration)
-            support = list({id(e): e for pair in pairs for e in pair}.values())
+            # Igual que en AF-002: un registro que delimita dos periodos se cita una vez.
+            support_ids = {e.record_id for pair in pairs for e in pair}
+            support = [e for e in evs if e.record_id in support_ids]
             where = " / ".join(x for x in (computer, source) if x) or "la evidencia"
             findings.append(make_finding(
                 "AF-003", f"{len(gaps)} periodo(s) sin actividad registrada en {where}",
@@ -682,11 +687,175 @@ class RenamedAccountDetector(Detector):
         return findings
 
 
+# ---------------------------------------------------------------------------
+# Active Directory (controlador de dominio)
+# ---------------------------------------------------------------------------
+
+#: Derechos extendidos de replicación usados por DCSync (DS-Replication-Get-Changes y
+#: DS-Replication-Get-Changes-All).
+DCSYNC_GUIDS = frozenset({"1131f6aa-9c07-11d1-f79f-00c04fc2dcd2",
+                          "1131f6ad-9c07-11d1-f79f-00c04fc2dcd2"})
+
+#: AuditPolicyChanges de 4719 que retiran auditoría (%%8448 éxito, %%8450 error).
+_AUDIT_REMOVED = ("%%8448", "%%8450")
+
+
+def _actor_of(ev: EvtxEvent) -> str:
+    user = ev.get_field("SubjectUserName").strip()
+    domain = ev.get_field("SubjectDomainName").strip()
+    if not user or user == "-":
+        return ""
+    return f"{domain}\\{user}" if domain and domain != "-" else user
+
+
+class DsrmPasswordDetector(Detector):
+    """AD-001: cambio de la contraseña del administrador DSRM (4794)."""
+
+    rule_id = "AD-001"
+    name = "Contraseña DSRM"
+
+    def detect(self, ctx: DetectionContext) -> list[Finding]:
+        findings = []
+        for ev in ctx.timeline.filter(event_ids=[4794]):
+            actor = _actor_of(ev) or ctx.resolver.resolve(ev.user_sid) or "desconocido"
+            status = ev.get_field("Status").strip()
+            ok = not status or status.lower() == "0x0"
+            findings.append(make_finding(
+                "AD-001", f"Contraseña DSRM modificada en {ev.computer or 'el controlador'}",
+                f"El {ev.timestamp:%Y-%m-%d %H:%M:%S} UTC '{actor}' "
+                f"{'estableció' if ok else f'intentó establecer (estado {status})'} la "
+                "contraseña del administrador del modo de restauración de servicios de "
+                f"directorio (DSRM) en '{ev.computer or 'n/d'}'. La cuenta DSRM es un "
+                "administrador local del controlador de dominio; si además se habilita su uso "
+                "en red (DsrmAdminLogonBehavior=2) permite persistencia en el DC.",
+                Severity.CRITICAL, EventCategory.ACCOUNT_MANAGEMENT, [ev], users=[actor],
+                mitre="T1098 - Account Manipulation",
+                recommendation="Confirmar que el cambio estaba autorizado, rotar de nuevo la "
+                "contraseña DSRM y revisar el valor DsrmAdminLogonBehavior del registro.",
+                computer=ev.computer, status=status))
+        return findings
+
+
+class AuditPolicyChangeDetector(Detector):
+    """AD-002: modificación de la política de auditoría (4719)."""
+
+    rule_id = "AD-002"
+    name = "Política de auditoría"
+    correlation_window = timedelta(hours=24)
+
+    def detect(self, ctx: DetectionContext) -> list[Finding]:
+        clears: dict[str, list[EvtxEvent]] = defaultdict(list)
+        for ev in ctx.timeline.filter(event_ids=[1102, 104]):
+            if ev.is_relevant:
+                clears[ev.computer.lower()].append(ev)
+        groups: dict[tuple[str, str], list[EvtxEvent]] = defaultdict(list)
+        for ev in ctx.timeline.filter(event_ids=[4719]):
+            groups[(ev.computer, _actor_of(ev))].append(ev)
+
+        findings = []
+        for (computer, actor), evs in groups.items():
+            for burst in _clusters(evs, timedelta(hours=1)):
+                removed = sum(1 for e in burst
+                              if any(code in e.get_field("AuditPolicyChanges")
+                                     for code in _AUDIT_REMOVED))
+                subcats = sorted({e.get_field("SubcategoryGuid") or e.get_field("SubcategoryId")
+                                  for e in burst} - {""})
+                desc = (f"'{actor or 'desconocido'}' modificó la política de auditoría de "
+                        f"'{computer or 'n/d'}' {len(burst)} vez/veces entre "
+                        f"{burst[0].timestamp:%Y-%m-%d %H:%M:%S} y "
+                        f"{burst[-1].timestamp:%H:%M:%S} UTC ({len(subcats)} subcategoría(s)")
+                desc += (f"; {removed} cambio(s) retiran auditoría de éxito o error)."
+                         if removed else ").")
+                desc += (" Desactivar categorías de auditoría impide registrar la actividad "
+                         "posterior del atacante.")
+                related = clears.get(computer.lower(), [])
+                near = sorted(related, key=lambda c: abs(c.timestamp - burst[0].timestamp))
+                support = list(burst)
+                if near:
+                    c = near[0]
+                    delta = c.timestamp - burst[0].timestamp
+                    when = "después" if delta >= timedelta(0) else "antes"
+                    close = [x for x in related
+                             if abs(x.timestamp - burst[0].timestamp) <= self.correlation_window]
+                    desc += (f" Correlación temporal: en el mismo equipo constan {len(related)} "
+                             f"vaciado(s) del registro (1102/104); el más cercano (evento "
+                             f"{c.event_id}, registro #{c.record_id}) ocurrió {_fmt(abs(delta))} "
+                             f"{when}, el {c.timestamp:%Y-%m-%d %H:%M:%S} UTC.")
+                    support += close
+                findings.append(make_finding(
+                    "AD-002", f"Política de auditoría modificada en {computer or 'el equipo'}",
+                    desc, Severity.HIGH, EventCategory.ANTI_FORENSICS, support, users=[actor],
+                    mitre="T1562.002 - Impair Defenses: Disable Windows Event Logging",
+                    recommendation="Comparar la política efectiva (auditpol /get /category:*) con "
+                    "la línea base, restaurarla y revisar la actividad del periodo sin auditar.",
+                    computer=computer, changes=len(burst), removed=removed,
+                    correlated_clears=[c.record_id for c in related]))
+        return findings
+
+
+class DirectoryAbuseDetector(Detector):
+    """AD-003: modificación de objetos de AD (5136) y posible DCSync (4662)."""
+
+    rule_id = "AD-003"
+    name = "Objetos de Active Directory"
+
+    def detect(self, ctx: DetectionContext) -> list[Finding]:
+        findings = []
+        changes: dict[tuple[str, str], list[EvtxEvent]] = defaultdict(list)
+        for ev in ctx.timeline.filter(event_ids=[5136]):
+            changes[(ev.get_field("ObjectDN") or "?", _actor_of(ev))].append(ev)
+        for (obj, actor), evs in changes.items():
+            attrs = sorted({e.get_field("AttributeLDAPDisplayName") for e in evs} - {""})
+            cls = sorted({e.get_field("ObjectClass") for e in evs} - {""})
+            findings.append(make_finding(
+                "AD-003", f"Objeto de Active Directory modificado: {obj}",
+                f"'{actor or 'desconocido'}' realizó {len(evs)} modificación(es) sobre el objeto "
+                f"'{obj}'{' (' + ', '.join(cls) + ')' if cls else ''} entre "
+                f"{evs[0].timestamp:%Y-%m-%d %H:%M:%S} y {evs[-1].timestamp:%Y-%m-%d %H:%M:%S} "
+                f"UTC. Atributos: {', '.join(attrs[:10]) or 'n/d'}"
+                f"{'...' if len(attrs) > 10 else ''}. Los cambios en GPO, ACL o AdminSDHolder "
+                "permiten persistencia o escalada en el dominio.",
+                Severity.MEDIUM, EventCategory.ACCOUNT_MANAGEMENT, evs, users=[actor],
+                mitre="T1484 - Domain or Tenant Policy Modification",
+                recommendation="Validar los cambios con los administradores del dominio y "
+                "comparar el objeto con su estado de referencia.",
+                object_dn=obj, attributes=attrs, changes=len(evs)))
+
+        dcsync: dict[str, list[EvtxEvent]] = defaultdict(list)
+        for ev in ctx.timeline.filter(event_ids=[4662]):
+            props = ev.get_field("Properties").lower()
+            if not any(g in props for g in DCSYNC_GUIDS):
+                continue
+            user = ev.get_field("SubjectUserName").strip()
+            if not user or user.endswith("$"):
+                continue  # los DC replican con su cuenta de equipo
+            dcsync[_actor_of(ev)].append(ev)
+        for actor, evs in dcsync.items():
+            guids = sorted({g for e in evs for g in DCSYNC_GUIDS
+                            if g in e.get_field("Properties").lower()})
+            findings.append(make_finding(
+                "AD-003", f"Posible DCSync por {actor}",
+                f"La cuenta '{actor}', que no es una cuenta de equipo de un controlador de "
+                f"dominio, solicitó {len(evs)} vez/veces derechos de replicación del directorio "
+                f"({', '.join(guids)}) entre {evs[0].timestamp:%Y-%m-%d %H:%M:%S} y "
+                f"{evs[-1].timestamp:%Y-%m-%d %H:%M:%S} UTC. Es el patrón de DCSync "
+                "(Mimikatz lsadump::dcsync): obtención de los hashes de todas las cuentas del "
+                "dominio, incluida krbtgt.",
+                Severity.CRITICAL, EventCategory.PRIVILEGE, evs, users=[actor],
+                ips=[e.source_ip for e in evs],
+                mitre="T1003.006 - OS Credential Dumping: DCSync",
+                recommendation="Retirar los permisos de replicación a la cuenta, restablecer dos "
+                "veces la contraseña de krbtgt y rotar las credenciales privilegiadas.",
+                guids=guids, dcsync=True))
+        return findings
+
+
 DEFAULT_DETECTORS: tuple[Callable[[], Detector], ...] = (
     BruteForceDetector, PasswordSprayDetector, RemoteLogonDetector,
     ExplicitCredentialsDetector, LogClearedDetector, LogGapDetector,
     ServiceInstallDetector, PrivilegedGroupDetector, AccountLifecycleDetector,
-    OffHoursLogonDetector, RenamedAccountDetector,
+    OffHoursLogonDetector, RenamedAccountDetector, DsrmPasswordDetector,
+    AuditPolicyChangeDetector, DirectoryAbuseDetector,
 )
 
 

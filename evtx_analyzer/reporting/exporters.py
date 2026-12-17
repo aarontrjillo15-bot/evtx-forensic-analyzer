@@ -5,9 +5,11 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Iterable, Optional, Sequence
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
@@ -15,6 +17,31 @@ from .. import assets
 
 TEMPLATES_DIR = Path(__file__).with_name("templates")
 FORMATS = ("html", "pdf", "json", "csv")
+
+#: Formato de la marca de tiempo en el nombre del informe (Informe_CASO_AAAAMMDD_HHMM).
+STAMP_FORMAT = "%Y%m%d_%H%M"
+_STAMP_RE = re.compile(r"_\d{8}_\d{4}$")
+
+
+def export_timestamp(now: Optional[datetime] = None) -> datetime:
+    """Instante único de emisión, fijado al iniciar la exportación (UTC, sin microsegundos).
+
+    El mismo valor se usa en el nombre del archivo, en ``meta.exported_at`` del informe y
+    en la entrada ``INFORME_GENERADO`` de la cadena de custodia (``case.json``).
+    """
+    now = now or datetime.now(timezone.utc)
+    return now.astimezone(timezone.utc).replace(microsecond=0)
+
+
+def stamp_basename(basename: str, exported_at: datetime) -> str:
+    """Sustituye (o añade) el sufijo ``_AAAAMMDD_HHMM`` con el instante de exportación.
+
+    Solo reescribe nombres que ya llevan el sufijo (el nombre por defecto propuesto al abrir
+    el diálogo); un nombre personalizado sin sufijo se respeta.
+    """
+    if _STAMP_RE.search(basename):
+        return _STAMP_RE.sub("_" + exported_at.strftime(STAMP_FORMAT), basename)
+    return basename
 
 
 @dataclass
