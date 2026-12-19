@@ -30,6 +30,7 @@ from reportlab.platypus.flowables import PageBreakIfNotEmpty
 from reportlab.platypus.tableofcontents import TableOfContents
 
 from .exporters import ExportedFile, _done
+from ..core.text import plural
 from .model import OS_NOT_RECORDED, sentence_case
 
 PAGE_W, PAGE_H = A4
@@ -109,6 +110,70 @@ def _t(text) -> str:
             s = s.replace(k, v)
         s = s.encode("latin-1", "replace").decode("latin-1")
     return escape(s)
+
+
+
+#: Tope absoluto de una celda del PDF (A″2), para columnas a todo el ancho.
+PDF_CELL_MAX_CHARS = 2500
+#: R5-A‴: el tope real depende del ancho de la columna. Con el estilo de celda (8 pt,
+#: interlineado 10,3 pt) se admiten como mucho ``PDF_CELL_MAX_LINES`` líneas, por debajo de
+#: la altura útil de una página.
+PDF_CELL_MAX_LINES = 40
+#: Estimación del ancho medio de un carácter (pt, 8 pt) para el PRIMER corte, barato, que
+#: evita medir cadenas de 25 000 caracteres. No es una garantía: SID 4,2 pt, SDDL 5,2 pt y
+#: mayúsculas anchas 7,1 pt la superan. Decide la medida real (``stringWidth``) en
+#: :func:`clip_cell` (lote de cierre B2, 6).
+PDF_CHAR_WIDTH = 4.6
+#: Relleno lateral de una celda (4 pt por lado).
+PDF_CELL_PADDING = 8
+
+
+def cell_char_cap(width: Optional[float] = None) -> int:
+    """Primer corte: caracteres estimados para ``width`` puntos con el tope de líneas."""
+    if not width:
+        return PDF_CELL_MAX_CHARS
+    per_line = max(int((width - PDF_CELL_PADDING) / PDF_CHAR_WIDTH), 4)
+    return min(PDF_CELL_MAX_CHARS, per_line * PDF_CELL_MAX_LINES)
+
+
+def _clip_note(text: str, total: int) -> str:
+    return (text.rstrip() + f"… ({total:,} caracteres; valor "
+            "completo en el JSON)".replace(",", "."))
+
+
+def clip_cell(value, width: Optional[float] = None, font: Optional[str] = None,
+              size: float = 8, lines: int = PDF_CELL_MAX_LINES) -> str:
+    """Recorta un texto de celda al tope de su columna indicando su longitud original.
+
+    Primero por caracteres (:func:`cell_char_cap`); después, con ancho de columna, se mide
+    el texto ya recortado con ``stringWidth`` y se vuelve a recortar mientras supere
+    ``lines × (ancho − relleno)`` (``lines`` = ``PDF_CELL_MAX_LINES`` salvo que la celda
+    reparta su presupuesto entre varias partes; cierre de B2, 0.4).
+    """
+    text = "" if value is None else str(value)
+    cap = cell_char_cap(width)
+    out = text if len(text) <= cap else _clip_note(text[:cap], len(text))
+    if not width:
+        return out
+    font = font or _fonts()[0]
+    budget = max(lines, 1) * max(width - PDF_CELL_PADDING, 1)
+    keep = min(len(text), cap)
+    while pdfmetrics.stringWidth(out, font, size) > budget and keep > 1:
+        ratio = budget / pdfmetrics.stringWidth(out, font, size)
+        keep = max(1, min(keep - 1, int(keep * ratio)))
+        out = _clip_note(text[:keep], len(text))
+    return out
+
+
+#: Reparto del tope de líneas en las celdas compuestas (cierre de B2, 0.4). Cada parte se
+#: mide con ``stringWidth`` sobre el ancho real de su columna; la suma queda por debajo de
+#: ``PDF_CELL_MAX_LINES`` con margen para el ajuste por palabras y para los saltos de
+#: línea de cada viñeta, que ``stringWidth`` no ve (las líneas a 7 pt son además más bajas).
+CHRONO_FACT_LINES = 6            # hecho / título del hallazgo (8 pt)
+CHRONO_MEANING_LINES = 26        # significado / impacto (7 pt)
+REC_ACTION_LINES = 8             # medida de la familia (8 pt)
+REC_BULLET_LINES = 3             # cada recomendación propia de regla (7 pt)
+REC_MAX_BULLETS = 6              # viñetas mostradas; el resto, en las fichas (§7.5)
 
 
 class _Styles:
@@ -263,9 +328,19 @@ class _Builder:
         fg, bg = SEV.get(name, (INK, SOFT))
         return self.badge(label, fg, bg)
 
-    def cell(self, value, style=None, raw: bool = False):
+    def fit(self, value, widths: Sequence[float], col: int, lines: int, size: float = 8,
+            bold: bool = False) -> str:
+        """Parte de una celda compuesta (``raw``) recortada y escapada con su presupuesto de
+        líneas medido sobre el ancho real de la columna (cierre de B2, 0.4)."""
+        width = CONTENT_W * widths[col] / sum(widths)
+        return _t(clip_cell(value, width, self.st.bold if bold else self.st.reg, size, lines))
+
+    def cell(self, value, style=None, raw: bool = False, width: Optional[float] = None):
         if isinstance(value, Flowable):
             return value
+        if not raw:
+            st = style or self.st.small
+            value = clip_cell(value, width, st.fontName, st.fontSize)
         return Paragraph(value if raw else _t(value if value not in (None, "") else "—"),
                          style or self.st.small)
 
@@ -290,10 +365,13 @@ class _Builder:
         if not body:
             self.p(empty, self.st.muted)
             return
-        for r in body:
-            data.append([self.cell(c) for c in r])
         scale = CONTENT_W / sum(widths)
-        t = Table(data, colWidths=[w * scale for w in widths], repeatRows=1)
+        col_w = [w * scale for w in widths]
+        for r in body:
+            # R5-A‴: el tope de cada celda depende del ancho de su columna.
+            data.append([self.cell(c, width=col_w[i] if i < len(col_w) else None)
+                         for i, c in enumerate(r)])
+        t = Table(data, colWidths=col_w, repeatRows=1)
         style = self._grid()
         if zebra:
             style.append(("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, ZEBRA]))
@@ -309,7 +387,8 @@ class _Builder:
     def kv(self, rows: Sequence[tuple[str, object]], key_w: float = 0.3, raw_values=()):
         data = []
         for k, v in rows:
-            val = Paragraph(v, self.st.small) if k in raw_values else self.cell(v)
+            val = (Paragraph(v, self.st.small) if k in raw_values
+                   else self.cell(v, width=CONTENT_W * (1 - key_w)))
             data.append([Paragraph(_t(k), self.st.small_b), val])
         t = Table(data, colWidths=[CONTENT_W * key_w, CONTENT_W * (1 - key_w)])
         t.setStyle(TableStyle([
@@ -369,7 +448,7 @@ class _Builder:
                 ("Fecha del informe:", j["date_short"] + (f", {j['locality']}" if j["locality"] else "")),
                 (f'{j["expert_label"]}:', j["expert"]["name"]),
                 ("Entidad solicitante:", j["requester"]),
-                ("Normas:", ", ".join(m["norms"]))]
+                ("Normas:", m["norms_text"])]
         box = Table([[Paragraph(f"<b>{_t(k)}</b>", st.small), self.cell(v)]
                      for k, v in rows if v],
             colWidths=[30 * mm, 56 * mm])
@@ -426,6 +505,7 @@ class _Builder:
                                ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
         self.story += [t, Spacer(1, 8)]
         self.h3("Cronología esencial de los hechos")
+        chrono_w = (7, 14, 37, 11, 17, 14)
         self.p("Hechos relevantes en orden cronológico estricto, traducidos a lenguaje natural, con "
                "la cuenta que los ejecutó y los EventRecordID que los respaldan. Hora UTC y hora "
                f'local ({self.r["judicial"]["utc_label"]}).', self.st.muted)
@@ -433,17 +513,23 @@ class _Builder:
                     "EventRecordID"),
                    [(self.cell(h["ref"], self.st.mono),
                      self.cell(f'{_t(h["utc"][:19])} UTC<br/>{_t(h["local"][:19])}', self.st.mono, raw=True),
-                     self.cell(f'{self.sev(h["severity"], h["severity_label"])} <b>{_t(h["fact"])}</b>'
-                               f'<br/><font size="7" color="#444444">{_t(h["meaning"])}</font>', raw=True),
+                     # 0.4: hecho y significado comparten el tope de líneas de la celda.
+                     self.cell(f'{self.sev(h["severity"], h["severity_label"])} '
+                               f'<b>{self.fit(h["fact"], chrono_w, 2, CHRONO_FACT_LINES, bold=True)}</b>'
+                               f'<br/><font size="7" color="#444444">'
+                               f'{self.fit(h["meaning"], chrono_w, 2, CHRONO_MEANING_LINES, 7)}'
+                               f'</font>', raw=True),
                      self.cell(h["mitre"], self.st.mono),
                      self.cell(f'{_t(h["actor"])}<br/><font size="7" color="#444444">'
                                f'{_t(h["computer"])}</font>', raw=True),
                      self.cell(h["record_ids"], self.st.mono)) for h in ex["chronology"]],
-                   (7, 14, 37, 11, 17, 14),
+                   chrono_w,
                    empty="No se identificaron hechos de severidad media o superior.")
         for para in ex["narrative"]:
             self.p(para, self.st.just)
         self.kpis(ex["kpis"])
+        for note in ex.get("kpi_notes", ()):
+            self.p(note, self.st.small)
         self.h3("Respuesta a las proposiciones")
         self.table(("N.º", "Proposición", "Respuesta"),
                    [(c["n"], c["proposition"], self.cell(f"<b>{_t(c['verdict'])}</b>", raw=True))
@@ -453,7 +539,7 @@ class _Builder:
         o = self.r["object"]
         self.h2(n, title)
         self.p(o["purpose"], self.st.just)
-        self.h3("Proposiciones de la prueba pericial")
+        self.h3(o.get("propositions_title", "Proposiciones de la prueba pericial"))
         for i, pr in enumerate(o["propositions"], 1):
             self.p(f"{i}. {pr['text']}", self.st.item)
 
@@ -549,7 +635,7 @@ class _Builder:
         m = self.r["methodology"]
         self.h2(n, title)
         self.h3("6.1 Métodos")
-        self.table(("Método", "Aplicación en este peritaje"),
+        self.table(("Método", m.get("application_header", "Aplicación en este peritaje")),
                    [(self.cell(f"<b>{_t(x['name'])}</b>", raw=True), x["text"]) for x in m["methods"]],
                    (20, 80))
         self.h3("6.2 Procedimiento (NIST SP 800-86)")
@@ -587,7 +673,8 @@ class _Builder:
             for k, v in (("Ubicación", self.cell(c["location"], self.st.mono)), ("Estado", c["state"]),
                          ("Herramienta", c["tool"]), ("Procedimiento", c["procedure"]),
                          ("Resultados", c["results"])):
-                rows.append([Paragraph(f"<b>{_t(k)}</b>", self.st.small), self.cell(v)])
+                rows.append([Paragraph(f"<b>{_t(k)}</b>", self.st.small),
+                             self.cell(v, width=CONTENT_W * 0.8)])
             t = Table(rows, colWidths=[CONTENT_W * 0.2, CONTENT_W * 0.8])
             t.setStyle(TableStyle([("SPAN", (0, 0), (1, 0)), ("BOX", (0, 0), (-1, -1), 0.6, LINE),
                                    ("LINEBELOW", (0, 0), (-1, 0), 0.6, LINE),
@@ -623,7 +710,9 @@ class _Builder:
                "en ese momento.", self.st.muted)
         self.table(("Hecho", "Fecha y hora", "Equipo", "Ejecutado por", "Sesiones activas"),
                    [(self.cell(f'{self.sev(u["severity"], u["severity_label"])} '
-                               f'<b>{_t(u["ref"])}</b> {_t(u["title"])}', raw=True),
+                               f'<b>{_t(u["ref"])}</b> '
+                               f'{self.fit(u["title"], (30, 15, 15, 20, 20), 0, CHRONO_FACT_LINES)}',
+                               raw=True),
                      self.cell(f'{_t(u["when"][:19])} UTC<br/>{_t(u["when_local"][:19])}',
                                self.st.mono, raw=True),
                      u["computer"], u["actor"], u["active_sessions"])
@@ -631,30 +720,32 @@ class _Builder:
                    empty="No hay hechos de severidad alta o crítica.")
 
         self.h3("7.4 Matriz de hallazgos y correlación MITRE ATT&CK")
+        matrix_w = (8, 29, 15, 15, 9.5, 11, 12.5)
         self.p(f'{len(an["findings"])} hallazgo(s) · técnicas: '
-               f'{", ".join(an["techniques"]) or "—"}.', self.st.muted)
+               f'{an["techniques_text"]}.', self.st.muted)
         self.table(("Ref.", "Hallazgo y significado", "Técnica MITRE ATT&CK", "Ejecutado por",
                     "Severidad", "Respaldo", "Periodo (UTC)"),
                    [(self.cell(f'{_t(f["ref"])}<br/>{_t(f["rule_id"])}', self.st.mono, raw=True),
-                     self.cell(f'<b>{_t(f["title"])}</b><br/><font size="7" color="#444444">'
-                               f'{_t(f["impact"])}</font>', raw=True),
+                     # 0.4: título e impacto comparten el tope de líneas de la celda.
+                     self.cell(f'<b>{self.fit(f["title"], matrix_w, 1, CHRONO_FACT_LINES, bold=True)}</b>'
+                               f'<br/><font size="7" color="#444444">'
+                               f'{self.fit(f["impact"], matrix_w, 1, CHRONO_MEANING_LINES, 7)}'
+                               f'</font>', raw=True),
                      self.cell("<br/>".join(f'{_t(t["id"])} {_t(t["name"])}' for t in f["mitre"])
                                or "—", raw=True),
                      f["actor"],
                      self.cell(self.sev(f["severity"], f["severity_label"]), raw=True),
                      self.cell(f'Event ID {_t(f["event_ids"])}<br/>{f["event_count"]} reg.: '
-                               f'{_t(", ".join(map(str, f["record_ids"][:4])))}'
-                               f'{"…" if f["event_count"] > 4 else ""}', raw=True),
+                               f'{_t(f["record_ids_short"])}', raw=True),
                      self.cell(f'{_t(f["first_seen"][:19])}<br/>{_t(f["last_seen"][:19])}',
                                self.st.mono, raw=True))
-                    for f in an["findings"]], (8, 29, 15, 15, 9.5, 11, 12.5),
+                    for f in an["findings"]], matrix_w,
                    empty="Sin hallazgos.")
 
         self.h3("7.5 Fichas técnicas de los hallazgos")
         for i, f in enumerate(an["findings"], 1):
             mitre = "; ".join(f'{t["id"]} {t["name"]}' for t in f["mitre"]) or "Sin técnica asociada"
-            ids = ", ".join(map(str, f["record_ids"])) + (
-                f' (+{f["record_ids_more"]} más)' if f["record_ids_more"] else "")
+            ids = f["record_ids_text"]
             rows = [
                 [Paragraph(f'{self.sev(f["severity"], f["severity_label"].upper())}  '
                            f'<b>{_t(f["ref"])} / {_t(f["rule_id"])}</b>  {_t(f["category"])}',
@@ -662,7 +753,11 @@ class _Builder:
                 [Paragraph(f'<b>{_t(f["title"])}</b>', self.st.body), ""],
             ]
             for k, v in (("Técnica MITRE", mitre), ("Interpretación", f["impact"]),
+                         ("Valores observados", f.get("evidence_text", "")),
                          ("Ejecutado por", f["actor"]),
+                         *((("Contexto de la detección", f.get("detection_context") or "—"),
+                            ("Proceso", f.get("detection_process") or "—"))
+                           if f["rule_id"] == "MW-001" else ()),
                          ("Periodo (UTC)", f'{f["first_seen"]} a {f["last_seen"]}'),
                          ("Periodo (hora local)", f'{f["first_local"]} a {f["last_local"]}'),
                          ("Registros de respaldo", f'{f["event_count"]} · Event ID '
@@ -670,7 +765,8 @@ class _Builder:
                          ("Archivo(s)", f["sources"]), ("Cuentas", f["users"]),
                          ("IPs de origen", f["ips"]), ("Reproducción", f["reproduce"])):
                 if v:
-                    rows.append([Paragraph(f"<b>{_t(k)}</b>", self.st.small), self.cell(v)])
+                    rows.append([Paragraph(f"<b>{_t(k)}</b>", self.st.small),
+                                 self.cell(v, width=CONTENT_W * 0.78)])
             t = Table(rows, colWidths=[CONTENT_W * 0.22, CONTENT_W * 0.78])
             t.setStyle(TableStyle([
                 ("SPAN", (0, 0), (1, 0)), ("SPAN", (0, 1), (1, 1)),
@@ -679,6 +775,12 @@ class _Builder:
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5), ("LEFTPADDING", (0, 0), (-1, -1), 7),
             ]))
             self.story += [KeepTogether([t]), Spacer(1, 7)]
+            if f.get("sequences"):   # A″3: AF-002, una fila por archivo y canal
+                self.table(("Archivo", "Canal", "Equipo", "Faltantes", "Tramos", "Estado"),
+                           [(s["file"], s["channel"], s["computer"], s["missing"],
+                             s["ranges"], s["state"]) for s in f["sequences"]],
+                           (24, 20, 18, 9, 8, 21), num_cols=(3, 4))
+                self.story.append(Spacer(1, 7))
 
         af = an["antiforensics"]
         self.h3("7.6 Evaluación antiforense e integridad de los registros")
@@ -696,7 +798,8 @@ class _Builder:
             self.p("La numeración de EventRecordID es continua en todas las evidencias.")
         self.table(("Periodo sin actividad: desde", "Hasta", "Duración"),
                    [(g["start"], g["end"], g["duration"]) for g in af["silence_gaps"]],
-                   (40, 40, 20), num_cols=(2,), empty="Sin brechas superiores al umbral configurado.")
+                   (40, 40, 20), num_cols=(2,), empty=af["silence_empty"])
+        self.p(af["coverage"], self.st.just)            # 3.3: cálculo único de cobertura
         self.p(f'Detenciones del servicio de registro (1100): {af["service_stops"]}, normalmente '
                'asociadas a apagados del equipo.', self.st.small_muted)
 
@@ -737,6 +840,26 @@ class _Builder:
                 Spacer(1, 4)]))
         self.p(f'<b>{_t("Valoración general.")}</b> {_t(sentence_case(c["general"]))}',
                self.st.just, raw=True)
+        # 3.4: nivel por equipo y por dominio, cada fila con el hallazgo que lo fija.
+        for rows, title, head in ((c["levels"]["computers"], "Nivel por equipo", "Equipo"),
+                                  (c["levels"]["domains"], "Nivel por dominio", "Dominio")):
+            if not rows:
+                continue
+            self.h3(title)
+            self.table((head, "Nivel", "Hallazgo que lo fija"),
+                       [(self.cell(f'{_t(x["name"])}'
+                                   + (f' <font size="7">(alias: {_t(x["aliases"])})</font>'
+                                      if x["aliases"] else "")
+                                   + (f'<br/><font size="7" color="#444444">{_t(x["computers"])}</font>'
+                                      if x["computers"] else ""), raw=True),
+                         self.cell(self.sev(x["severity"], x["level"]) if x["severity"]
+                                   else _t(x["level"]), raw=True),
+                         f'{x["ref"]} {x["finding"]}'.strip() or "—") for x in rows],
+                       (34, 16, 50))
+        if c.get("verdict_criteria"):
+            self.p("<b>Criterios de respuesta.</b> " + " ".join(
+                f'{_t(v["verdict"])}: {_t(v["criterion"])}.' for v in c["verdict_criteria"]),
+                self.st.small, raw=True)
         self.p(c["note"], self.st.small_muted)
         sig = c["signature"]
         lines = [f'<b>{_t(sig["name"])}</b>'] + ([_t(sig["title"])] if sig["title"] else [])
@@ -756,11 +879,36 @@ class _Builder:
 
     def s10(self, n, title):
         self.h2(n, title)
-        if self.r["recommendations"].get("note"):
-            self.note(self.r["recommendations"]["note"], False)
+        rec = self.r["recommendations"]
+        if rec.get("historical_note"):          # solo el caso histórico es una alerta
+            self.note(rec["historical_note"], False)
+        if rec.get("context_note"):
+            self.p(rec["context_note"], self.st.small)
+        self.h3("Medidas por familia de hallazgos")
+
+        widths = (14, 68, 18)
+
+        def measure(r):
+            # 0.4: la medida y sus viñetas comparten el tope de la celda; a partir de
+            # REC_MAX_BULLETS viñetas, el resto se remite a las fichas de los hallazgos.
+            recs = r.get("rule_recommendations", ())
+            bullets = [self.fit(f"{x['text']} ({x['refs']})", widths, 1, REC_BULLET_LINES, 7)
+                       for x in recs[:REC_MAX_BULLETS]]
+            own = "".join(f"<br/>• {b}" for b in bullets)
+            if len(recs) > REC_MAX_BULLETS:
+                rest = len(recs) - REC_MAX_BULLETS
+                own += (f"<br/>• {_t(plural(rest, 'recomendación más', 'recomendaciones más'))}"
+                        f" en las fichas de los hallazgos (§7.5).")
+            return self.cell(f"{self.fit(r['action'], widths, 1, REC_ACTION_LINES)}"
+                             f"<font size=\"7\">{own}</font>", raw=True)
         self.table(("Prioridad", "Medida", "Hallazgos"),
-                   [(self.cell(f"<b>{_t(r['priority'])}</b>", raw=True), r["action"],
-                     r["rules"] or "—") for r in self.r["recommendations"]["items"]], (14, 68, 18))
+                   [(self.cell(f"<b>{_t(r['priority'])}</b>", raw=True), measure(r),
+                     r["rules"] or "—") for r in rec["items"]], widths,
+                   empty="Sin hallazgos que requieran medidas por familia.")
+        self.h3("Medidas transversales")
+        self.table(("Tipo", "Medida"),
+                   [(self.cell(f"<b>{_t(r['priority'])}</b>", raw=True), r["action"])
+                    for r in rec.get("transversal", ())], (14, 86))
 
     def s11(self, n, title):
         ax = self.r["annexes"]
@@ -774,15 +922,31 @@ class _Builder:
                    [(e["event_id"], e["channel"], e["name"], e["category"], e["severity"], e["count"])
                     for e in ax["catalog"]], (7, 12, 37, 18, 13, 13), num_cols=(0, 5))
         self.h3("Anexo C. Identificadores de seguridad (SID) resueltos")
-        self.table(("SID", "Cuenta"),
-                   [(self.cell(s["sid"], self.st.mono), s["account"]) for s in ax["sid_map"]],
-                   (55, 45), empty="Sin SID resueltos.")
-        self.h3("Anexo D. Sesiones privilegiadas o remotas")
+        self.table(("SID", "Cuenta", "Usuario único"),
+                   [(self.cell(s["sid"], self.st.mono), s["account"], s.get("user", ""))
+                    for s in ax["sid_map"]],
+                   (40, 35, 25), empty="Sin SID resueltos.")
+        if ax.get("sid_note"):
+            self.p(ax["sid_note"], self.st.small)
+        self.h3(ax["sessions_heading"])
         self.table(("Cuenta", "Equipo", "Tipo", "Inicio (UTC)", "Fin (UTC)", "Privilegiada"),
                    [(s["user"], s["computer"], s["logon_type"], s["start"], s["end"],
                      "Sí" if s["privileged"] else "No") for s in ax["sessions"]],
                    (22, 18, 7, 20, 20, 13), num_cols=(2,),
                    empty="Sin sesiones privilegiadas ni remotas.")
+        self.h3(ax["gap_annex_heading"])
+        self.table(("Hallazgo", "Archivo", "Canal", "Equipo", "EventRecordID",
+                    "Faltantes", "Tramos", "Estado"),
+                   [(self.cell(g["ref"], self.st.mono), g["file"], g["channel"], g["computer"],
+                     self.cell(g["range"], self.st.mono), g["missing"], g["ranges"],
+                     g["state"])
+                    for g in ax["gap_ranges"]],
+                   (9, 18, 16, 15, 13, 9, 7, 13), num_cols=(5, 6),
+                   empty="Sin secuencias de EventRecordID con huecos.")
+        if ax["gap_ranges"]:
+            self.p("Una fila por secuencia (archivo y canal). La lista completa de tramos "
+                   "faltantes está en la exportación JSON y en el CSV de tramos.",
+                   self.st.small_muted)
         self.p("Anexos digitales: los archivos CSV y JSON generados junto con este informe contienen "
                "las tablas completas. El SHA-256 de cada archivo emitido queda registrado en la "
                "cadena de custodia del caso.", self.st.small_muted)

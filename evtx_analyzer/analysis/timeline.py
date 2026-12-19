@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Iterable, Iterator, Optional, Sequence
 
-from ..core.models import EventCategory, EvtxEvent, Severity
+from ..core.models import EventCategory, EvtxEvent, Severity, evidence_key
 
 _BUCKETS = {
     "minute": lambda t: t.replace(second=0, microsecond=0),
@@ -62,7 +62,7 @@ class Timeline:
     def __init__(self, events: Iterable[EvtxEvent] = ()):
         unique: dict[tuple[str, int, int], EvtxEvent] = {}
         for ev in events:
-            unique.setdefault((ev.source_file, ev.record_id, ev.event_id), ev)
+            unique.setdefault((evidence_key(ev.source_file), ev.record_id, ev.event_id), ev)
         self._events: list[EvtxEvent] = sorted(
             unique.values(), key=lambda e: (e.timestamp, e.source_file, e.record_id))
 

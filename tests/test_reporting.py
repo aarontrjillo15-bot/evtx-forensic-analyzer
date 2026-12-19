@@ -227,8 +227,10 @@ def test_conclusions_answer_each_proposition_categorically(report):
                for i in items[:5])
     verdicts = [i["verdict"] for i in items]
     assert verdicts[:5] == ["SÍ", "SÍ", "SÍ", "NO", "NO"]
-    # Proposición 6: lista real de cuentas, no un "SÍ" genérico.
-    assert verdicts[5] != "SÍ" and "fsir" in verdicts[5] and "archir" in verdicts[5]
+    # Proposición 6: lista real de cuentas, no un "SÍ" genérico. Bloque 3a (3.5): el
+    # veredicto es «IDENTIFICADAS» (conjunto cerrado) y las cuentas abren el fundamento.
+    lead = items[5]["basis"].split(". Hechos de severidad")[0]
+    assert verdicts[5] == "IDENTIFICADAS" and "fsir" in lead and "archir" in lead
     assert not any(i["basis"][:1].islower() for i in items)
     assert c["opening"].startswith("Conforme a los resultados")
     assert len(report["object"]["propositions"]) == len(items)
@@ -238,8 +240,11 @@ def test_recommendations_and_annexes(report):
     recs = report["recommendations"]["items"]
     # Las muestras terminan en 2017: incidente histórico (> 90 días) -> auditoría retrospectiva
     # en lugar de aislamiento inmediato (v1.2.0).
+    # Bloque 2 (2.6): una recomendación por familia; la retrospectiva va en la nota.
     assert report["recommendations"]["historical"] is True
-    assert recs[0]["priority"] == "Alta" and "retrospectiva" in recs[0]["action"]
+    # Lote de cierre B2 (8): el aviso histórico va en su propia nota (la única alerta).
+    assert "auditoría retrospectiva" in report["recommendations"]["historical_note"]
+    assert recs and recs[0]["priority"] == "Alta"
     assert not any(r["priority"] == "Inmediata" for r in recs)
     ax = report["annexes"]
     assert {g["term"] for g in ax["glossary"]} >= {"EVTX", "Cadena de custodia"}
@@ -283,7 +288,8 @@ def test_csv_export(report, tmp_path):
     names = {f.path.name for f in files}
     assert {f"informe_{n}.csv" for n in ("hallazgos", "timeline", "integridad", "evidencias",
                                           "custodia", "cuentas", "usuario_activo",
-                                          "conclusiones")} == names
+                                          "conclusiones",
+                                          "tramos")} == names   # A″3: CSV de tramos
     with (tmp_path / "informe_hallazgos.csv").open(encoding="utf-8-sig") as fh:
         rows = list(csv.DictReader(fh, delimiter=";"))
     assert len(rows) == len(report["analysis"]["findings"])

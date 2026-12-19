@@ -149,7 +149,8 @@ def test_ad002_audit_policy_change_correlates_log_clear():
     assert f.category is EventCategory.ANTI_FORENSICS
     assert f.mitre_attack.startswith("T1562.002")
     assert "Correlación temporal" in f.description and "10 min después" in f.description
-    assert clear.record_id in f.record_ids and f.extra["removed"] == 1
+    assert clear.record_id not in f.record_ids and f.extra["removed"] == 1
+    assert f.extra["correlated_clears"] == [clear.record_id]
 
 
 def test_ad002_without_clear_has_no_correlation_and_other_host_is_ignored():
@@ -199,7 +200,9 @@ def test_ad003_dcsync_by_user_account_is_critical_but_dc_machine_account_is_not(
 def test_ad_detectors_run_by_default():
     sc = Scenario(computer="DC01.contoso.local")
     sc.add(4794, 0, SubjectUserName="eve", SubjectDomainName="CONTOSO")
-    sc.add(4719, 1, SubjectUserName="eve", SubjectDomainName="CONTOSO")
+    # §1.1 (v1.2.2): AD-002 exige una retirada; un 4719 sin retirada es AD-002b.
+    sc.add(4719, 1, SubjectUserName="eve", SubjectDomainName="CONTOSO",
+           AuditPolicyChanges="%%8448")
     sc.add(4662, 2, SubjectUserName="eve", SubjectDomainName="CONTOSO", Properties=REPL_ALL)
     rules = {f.rule_id for f in run_detectors(ctx(sc))}
     assert {"AD-001", "AD-002", "AD-003"} <= rules
@@ -222,22 +225,32 @@ def _recs(age_days: int) -> dict:
     return _s10_recommendations(result, T0 + timedelta(days=age_days))
 
 
-def test_historical_incident_gets_retrospective_audit_not_isolation():
+def test_historical_incident_gets_retrospective_note_and_no_immediate_priority():
+    # Lote de cierre B2 (9): renombrada; la medida de aislamiento ya no existe, así que la
+    # prueba comprueba lo que sí hace el código: nota retrospectiva y ninguna «Inmediata».
     recs = _recs(120)
     assert recs["historical"] is True and recs["age_days"] == 120
     first = recs["items"][0]
-    assert first["priority"] == "Alta" and "auditoría retrospectiva" in first["action"]
-    assert "contención controlada" in first["action"]
-    assert not any(r["action"].startswith("Aislar de la red") for r in recs["items"])
+    # Bloque 2 (2.6): una recomendación por familia presente (aquí, antiforense); la
+    # auditoría retrospectiva previa se declara en la nota, no como medida genérica.
+    assert first["priority"] == "Alta" and first["family"] == "antiforense"
+    # Lote de cierre B2 (8): nota histórica separada de la nota de contexto.
+    assert "auditoría retrospectiva" in recs["historical_note"]
+    assert not any("aislar" in r["action"].lower() for r in recs["items"])
     assert not any(r["priority"] == "Inmediata" for r in recs["items"])
-    assert "120 días" in recs["note"]
+    assert "120 días" in recs["historical_note"]
 
 
-def test_recent_incident_keeps_immediate_isolation():
+def test_recent_incident_keeps_immediate_priority():
+    # Lote de cierre B2 (9): renombrada; desde 2.6 no hay medida genérica de aislamiento y la
+    # prueba comprueba la prioridad «Inmediata» de la familia presente.
     recs = _recs(10)
-    assert recs["historical"] is False and recs["note"] == ""
+    # Bloque 2 (2.6): sin medida genérica de aislamiento; la nota declara el supuesto
+    # (contexto no declarado) y no menciona antigüedad.
+    assert recs["historical"] is False and recs["historical_note"] == ""
+    assert recs["context_note"].startswith("No se declaró el contexto del caso")
     first = recs["items"][0]
-    assert first["priority"] == "Inmediata" and first["action"].startswith("Aislar de la red")
+    assert first["priority"] == "Inmediata" and first["family"] == "antiforense"
 
 
 def test_build_report_uses_generation_date_for_age():

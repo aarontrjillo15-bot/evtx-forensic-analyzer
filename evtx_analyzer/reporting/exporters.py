@@ -137,6 +137,9 @@ def csv_tables(report: dict) -> dict[str, tuple[Sequence[str], list[dict]]]:
                             "active_sessions"), report["analysis"]["active_users"]),
         "conclusiones": (("ordinal", "proposition", "verdict", "basis", "rules"),
                          report["conclusions"]["items"]),
+        # A″3: lista completa de tramos faltantes (el Anexo E resume una fila por secuencia).
+        "tramos": (("file", "channel", "computer", "first_missing", "last_missing", "missing"),
+                   report["annexes"].get("gap_ranges_full", [])),
     }
 
 

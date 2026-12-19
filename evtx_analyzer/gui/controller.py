@@ -20,7 +20,7 @@ from ..analysis.timeline import Timeline
 from ..core.case_manager import EVIDENCE_TYPES, Case, CaseManager, CaseValidationError
 from ..core.evidence import EvidenceItem
 from ..core.hash_verifier import HashStage, IntegrityResult
-from ..core.models import EvtxEvent, Finding, Severity
+from ..core.models import EvtxEvent, Finding, Severity, evidence_key
 from ..parser.evtx_reader import (  # noqa: F401 - FILTERED_EXPORT_NOTICE lo usan las vistas
     FILTERED_EXPORT_NOTICE, fetch_record_xml, probe_filtered_export)
 from .workers import Reporter
@@ -142,6 +142,7 @@ class AppController:
             case_reference=form.get("case_reference", ""),
             locality=form.get("locality", ""),
             analysis_date=analysis_date,
+            context=form.get("context", ""),
         )
         self._set_case(case)
         return case
@@ -154,7 +155,7 @@ class AppController:
         case = self._require_case()
         changed = []
         for key in ("case_name", "investigator", "organization", "description", "observations",
-                    "evidence_type", "authority", "case_reference", "locality"):
+                    "evidence_type", "authority", "case_reference", "locality", "context"):
             if key in form and form[key].strip() != getattr(case, key):
                 setattr(case, key, form[key].strip())
                 changed.append(key)
@@ -375,18 +376,21 @@ class AppController:
     def evidence_path_for(self, ev: EvtxEvent) -> Optional[str]:
         if self.case is None:
             return None
-        for item in self.case.evidence:
-            if item.file_name == ev.source_file:
+        for item in self.case.evidence:      # clave por ruta (A5)
+            if evidence_key(item.source_path) == evidence_key(ev.source_file):
+                return item.source_path
+        for item in self.case.evidence:      # casos guardados con nombre base
+            if ev.source_file == ev.source_name and item.file_name == ev.source_name:
                 return item.source_path
         return None
 
     def event_xml(self, ev: EvtxEvent) -> str:
         path = self.evidence_path_for(ev)
         if path is None:
-            raise FileNotFoundError(f"No se encuentra la evidencia {ev.source_file}")
+            raise FileNotFoundError(f"No se encuentra la evidencia {ev.source_name}")
         xml = fetch_record_xml(path, ev.record_id)
         if xml is None:
-            raise LookupError(f"El registro #{ev.record_id} no se encontró en {ev.source_file}")
+            raise LookupError(f"El registro #{ev.record_id} no se encontró en {ev.source_name}")
         return xml
 
     def event_details(self, ev: EvtxEvent) -> list[tuple[str, str]]:
@@ -416,7 +420,7 @@ class AppController:
             rows.append(("IP de origen", ev.source_ip))
         if ev.event_id == 4625 and ev.failure_reason:
             rows.append(("Motivo del fallo", ev.failure_reason))
-        rows.append(("Archivo de origen", ev.source_file))
+        rows.append(("Archivo de origen", ev.source_name))
         return rows
 
     def _resolve(self, value: str) -> str:

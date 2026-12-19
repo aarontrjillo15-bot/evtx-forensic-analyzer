@@ -52,7 +52,7 @@ def test_register_and_verify_evidence(manager, evtx_file):
     assert result.is_intact
     actions = [e.action for e in manager.load(case.case_number).custody_log]
     assert actions == ["CASO_CREADO", "EVIDENCIA_IDENTIFICADA",
-                       "HASH_PRE_ANALISIS", "HASH_POST_ANALYSIS"]
+                       "HASH_PRE_ANALISIS", "HASH_POST_ANALISIS"]
     with pytest.raises(CaseValidationError):
         manager.register_evidence(case, evtx_file)
 

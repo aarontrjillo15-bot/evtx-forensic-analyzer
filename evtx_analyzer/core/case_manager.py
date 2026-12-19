@@ -43,6 +43,14 @@ SCHEMA_VERSION = 1
 CASE_NUMBER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,39}$")
 GENESIS_HASH = "0" * 64
 
+#: Contexto declarado del caso (Bloque 2, 2.6): fija la urgencia de las recomendaciones.
+#: "" = no declarado (el informe dice qué supone).
+CASE_CONTEXT_LABELS = {"": "No declarado", "incidente": "Incidente real",
+                       "laboratorio": "Material de laboratorio"}
+CASE_CONTEXT_INCIDENT = "incidente"
+CASE_CONTEXT_LAB = "laboratorio"
+CASE_CONTEXTS = ("", CASE_CONTEXT_INCIDENT, CASE_CONTEXT_LAB)
+
 EVIDENCE_TYPES = (
     "Registro de eventos de Windows (.evtx)",
     "Colección de registros .evtx",
@@ -52,6 +60,16 @@ EVIDENCE_TYPES = (
 
 class CaseValidationError(ValueError):
     """Datos del caso incompletos o inválidos."""
+
+
+#: Acción de custodia por etapa de hash (en español, como HASH_PRE_ANALISIS). Los casos
+#: guardados por versiones anteriores pueden contener "HASH_POST_ANALYSIS"; se leen igual.
+HASH_ACTIONS = {
+    HashStage.PRE_ANALYSIS: "HASH_PRE_ANALISIS",
+    HashStage.POST_ANALYSIS: "HASH_POST_ANALISIS",
+    HashStage.MANUAL: "HASH_MANUAL",
+}
+LEGACY_ACTIONS = {"HASH_POST_ANALYSIS": "HASH_POST_ANALISIS"}
 
 
 @dataclass(frozen=True)
@@ -124,6 +142,7 @@ class Case:
     authority: str = ""          # autoridad destinataria
     case_reference: str = ""     # expediente o causa
     locality: str = ""           # localidad de emisión del informe
+    context: str = ""            # CASE_CONTEXTS: incidente real, laboratorio o no declarado
     created_at: datetime = field(default_factory=utc_now)
     updated_at: datetime = field(default_factory=utc_now)
     evidence: list[EvidenceItem] = field(default_factory=list)
@@ -199,6 +218,7 @@ class Case:
             "authority": self.authority,
             "case_reference": self.case_reference,
             "locality": self.locality,
+            "context": self.context,
             "created_at": to_iso(self.created_at),
             "updated_at": to_iso(self.updated_at),
             "evidence": [e.to_dict() for e in self.evidence],
@@ -219,6 +239,7 @@ class Case:
             authority=d.get("authority", ""),
             case_reference=d.get("case_reference", ""),
             locality=d.get("locality", ""),
+            context=d.get("context", "") if d.get("context", "") in CASE_CONTEXTS else "",
             created_at=from_iso(d.get("created_at")) or utc_now(),
             updated_at=from_iso(d.get("updated_at")) or utc_now(),
             evidence=[EvidenceItem.from_dict(e) for e in d.get("evidence", [])],
@@ -260,7 +281,7 @@ class CaseManager:
                     evidence_type: str = EVIDENCE_TYPES[0], description: str = "",
                     observations: str = "", organization: str = "",
                     authority: str = "", case_reference: str = "", locality: str = "",
-                    analysis_date: Optional[datetime] = None) -> Case:
+                    analysis_date: Optional[datetime] = None, context: str = "") -> Case:
         case = Case(
             case_number=case_number.strip(),
             case_name=case_name.strip(),
@@ -273,6 +294,7 @@ class CaseManager:
             authority=authority.strip(),
             case_reference=case_reference.strip(),
             locality=locality.strip(),
+            context=context if context in CASE_CONTEXTS else "",
         )
         case.validate()
         if (self.case_dir(case.case_number) / CASE_FILE).exists():
@@ -344,7 +366,7 @@ class CaseManager:
                         item.evidence_id)
         pre = compute_hashes(item.source_path, HashStage.PRE_ANALYSIS, progress=progress)
         item.hashes.append(pre)
-        case.log_action("HASH_PRE_ANALISIS",
+        case.log_action(HASH_ACTIONS[HashStage.PRE_ANALYSIS],
                         f"MD5={pre.md5} SHA1={pre.sha1} SHA256={pre.sha256}",
                         item.evidence_id)
         case.evidence.append(item)
@@ -361,6 +383,7 @@ class CaseManager:
         current = compute_hashes(item.source_path, stage, progress=progress)
         item.hashes.append(current)
         result = compare_records(item.pre_hash, current)
-        case.log_action(f"HASH_{stage.name}", result.verdict, evidence_id)
+        case.log_action(HASH_ACTIONS.get(stage, f"HASH_{stage.name}"), result.verdict,
+                        evidence_id)
         self.save(case)
         return result

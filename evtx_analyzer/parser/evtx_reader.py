@@ -88,6 +88,9 @@ class ParseStats:
     duration_seconds: float = 0.0
     #: saltos de EventRecordID dentro de un mismo chunk en los primeros registros leídos
     early_record_gaps: int = 0
+    #: registros cuyo EventRecordID del XML no coincide con el número de registro de la
+    #: cabecera binaria (A″3): el archivo es una copia renumerada de otro registro.
+    records_renumbered: int = 0
     _probe_seen: int = field(default=0, repr=False)
     _probe_last: Optional[tuple[int, int]] = field(default=None, repr=False)
 
@@ -105,6 +108,31 @@ class ParseStats:
         if last is not None and last[0] == chunk and record_id - last[1] > 1:
             self.early_record_gaps += 1
         self._probe_last = (chunk, record_id)
+
+    @property
+    def header_checked(self) -> bool:
+        """Se leyeron las cabeceras de los chunks (``records_expected`` conocido)."""
+        return self.records_expected > 0
+
+    @property
+    def incomplete_copy(self) -> bool:
+        """El archivo es una copia incompleta, demostrado por su cabecera (A″3).
+
+        Dato, no indicio: (a) los chunks declaran un número de registros distinto del que
+        contiene el archivo, o (b) el EventRecordID registrado (XML) no coincide con el
+        número de registro de la cabecera binaria, de modo que el primer EventRecordID de
+        un chunk no es el primero que el chunk declara. Ocurre al guardar un subconjunto de
+        otro registro: la copia se numera desde 1 y conserva los identificadores originales.
+        Tiene prioridad sobre ``looks_filtered``.
+        """
+        if not self.header_checked:
+            return False
+        return self.records_expected != self.records_seen or self.records_renumbered > 0
+
+    @property
+    def header_complete(self) -> bool:
+        """La cabecera demuestra que la secuencia de registros del archivo está completa."""
+        return self.header_checked and not self.incomplete_copy
 
     @property
     def looks_filtered(self) -> bool:
@@ -181,6 +209,8 @@ class ParseStats:
             "header_dirty": self.header_dirty,
             "looks_filtered": self.looks_filtered,
             "early_record_gaps": self.early_record_gaps,
+            "records_renumbered": self.records_renumbered,
+            "incomplete_copy": self.incomplete_copy,
             "duration_seconds": round(self.duration_seconds, 3),
         }
 
@@ -272,7 +302,10 @@ class EvtxReader:
         """
         self._open_check()
         stats = self.stats
-        source = self.path.name
+        # Clave de archivo = ruta completa (homónimos de equipos distintos no colisionan);
+        # EvtxEvent.source_name da el nombre base para mostrar.
+        # A″1: la ruta real; los consumidores calculan evidence_key() al comparar.
+        source = str(self.path)
         self._record_progress = record_progress
         self._cancel_flag = cancel_flag
         t0 = time.perf_counter()
@@ -329,6 +362,8 @@ class EvtxReader:
                     stats._error(ParseError(idx, offset, rid, f"{type(exc).__name__}: {exc}"))
                     continue
                 stats._observe(ev)
+                if rid is not None and ev.record_id != rid:
+                    stats.records_renumbered += 1
                 if self._wanted(ev):
                     stats.records_yielded += 1
                     yield ev

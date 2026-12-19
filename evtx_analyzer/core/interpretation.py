@@ -17,8 +17,10 @@ aquí, sino en ``evtx_analyzer.analysis``.
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Callable, Optional
 
+from .audit_policy import parse_4719
+from .message_codes import translate_message_codes
 from .event_catalog import supplementary_description
 from .models import Severity, describe_failure_code
 
@@ -44,18 +46,25 @@ PRIVILEGED_GROUP_NAMES = {
 }
 
 #: Indicadores de servicios maliciosos (persistencia, ejecución remota).
-SUSPICIOUS_SERVICE_PATTERNS = [
-    re.compile(p, re.IGNORECASE) for p in (
-        r"\\(temp|tmp|appdata|users\\public|programdata|perflogs)\\",
-        r"powershell|pwsh|cmd(\.exe)?\s*/c|wscript|cscript|mshta|rundll32|regsvr32",
-        r"psexe(c|svc)|paexec|remcom|csexec",
-        r"-enc(odedcommand)?\s|frombase64string|iex\s*\(|downloadstring",
-        r"\\\\[^\\]+\\(admin|c|ipc)\$",
-        r"%comspec%",
-        # Herramientas antiforenses de borrado seguro / limpieza de rastros
-        r"bcwipe|sdelete|eraser|ccleaner|privazer|timestomp|wevtutil\s+cl",
+#: Patrones de ImagePath sospechoso como pares (patrón, qué indica) (A′12): el tipo va
+#: unido a su patrón, de modo que añadir o reordenar uno no desalinea las etiquetas.
+SUSPICIOUS_SERVICE_RULES: tuple[tuple["re.Pattern[str]", str], ...] = tuple(
+    (re.compile(p, re.IGNORECASE), kind) for p, kind in (
+        (r"\\(temp|tmp|appdata|users\\public|programdata|perflogs)\\",
+         "ruta temporal o de usuario"),
+        (r"powershell|pwsh|cmd(\.exe)?\s*/c|wscript|cscript|mshta|rundll32|regsvr32",
+         "intérprete de comandos o de scripts"),
+        (r"psexe(c|svc)|paexec|remcom|csexec", "herramienta de ejecución remota"),
+        (r"-enc(odedcommand)?\s|frombase64string|iex\s*\(|downloadstring",
+         "comando ofuscado o descarga en memoria"),
+        (r"\\\\[^\\]+\\(admin|c|ipc)\$", "recurso administrativo remoto"),
+        (r"%comspec%", "intérprete de comandos"),
+        (r"bcwipe|sdelete|eraser|ccleaner|privazer|timestomp|wevtutil\s+cl",
+         "herramienta antiforense de borrado seguro o limpieza de rastros"),
     )
-]
+)
+#: Solo los patrones (compatibilidad con código existente).
+SUSPICIOUS_SERVICE_PATTERNS = [p for p, _ in SUSPICIOUS_SERVICE_RULES]
 
 #: Cuentas de sistema cuya actividad es ruido operativo.
 _SYSTEM_ACCOUNT_RE = re.compile(
@@ -63,9 +72,17 @@ _SYSTEM_ACCOUNT_RE = re.compile(
     r"localsystem|anonymous logon|dwm-\d+|umfd-\d+|.*\$)$", re.IGNORECASE)
 
 
-def is_system_account(user: str) -> bool:
-    name = user.split("\\")[-1].strip()
-    return bool(name) and bool(_SYSTEM_ACCOUNT_RE.match(name))
+def is_system_account(user: str, *, include_anonymous: bool = True) -> bool:
+    """Cuenta de equipo (``HOST$``), SYSTEM, servicio o sesión de sistema (DWM/UMFD).
+
+    Con ``include_anonymous=False`` ANONYMOUS LOGON no cuenta: sirve para decidir si una
+    acción la hizo la propia máquina (p. ej. reaplicación de GPO), donde un actor anónimo
+    es justo lo contrario de benigno.
+    """
+    name = (user or "").split("\\")[-1].strip()
+    if not name or not _SYSTEM_ACCOUNT_RE.match(name):
+        return False
+    return include_anonymous or name.lower() != "anonymous logon"
 
 
 def is_privileged_group(name: str = "", sid: str = "") -> bool:
@@ -79,6 +96,24 @@ def is_privileged_group(name: str = "", sid: str = "") -> bool:
 
 def is_suspicious_service(path: str) -> bool:
     return any(p.search(path or "") for p in SUSPICIOUS_SERVICE_PATTERNS)
+
+
+#: Qué indica cada patrón, en el mismo orden (derivado de SUSPICIOUS_SERVICE_RULES).
+SUSPICIOUS_SERVICE_KINDS = tuple(kind for _, kind in SUSPICIOUS_SERVICE_RULES)
+
+
+def suspicious_service_match(path: str) -> str:
+    """Fragmento de ``path`` que coincide con un patrón sospechoso ("" si ninguno)."""
+    return suspicious_service_hit(path)[0]
+
+
+def suspicious_service_hit(path: str) -> tuple[str, str]:
+    """(fragmento coincidente, tipo de patrón) del primer patrón que coincide, o ("", "")."""
+    for p, kind in SUSPICIOUS_SERVICE_RULES:
+        m = p.search(path or "")
+        if m:
+            return m.group(0).strip(), kind
+    return "", ""
 
 
 def member_account(ev: "EvtxEvent") -> str:
@@ -206,9 +241,12 @@ def _i4738(ev):
 
 
 def _i4719(ev):
-    changes = _field(ev, "AuditPolicyChanges")
-    detail = f" (cambios: {changes})" if changes else ""
-    return f"La política de auditoría del sistema fue modificada por {_actor(ev)}{detail}."
+    change = parse_4719(ev.data)
+    detail = f" (cambios: {', '.join(change.changes)})" if change.changes else ""
+    sub = ("" if not change.subcategory else f": {change.subcategory}"
+           if change.subcategory.startswith("subcategoría") else
+           f": subcategoría {change.subcategory}")
+    return f"La política de auditoría del sistema fue modificada por {_actor(ev)}{sub}{detail}."
 
 
 def _i4662(ev):
@@ -226,8 +264,41 @@ def _i5136(ev):
     return f"{_actor(ev)} modificó el objeto del directorio {dn}{which}."
 
 
+def _i4698(ev):
+    return f"{_actor(ev)} creó la tarea programada {_field(ev, 'TaskName') or '?'}."
+
+
 def _i4702(ev):
     return f"{_actor(ev)} actualizó la tarea programada {_field(ev, 'TaskName') or '?'}."
+
+
+def _i4688(ev):
+    proc = _field(ev, "NewProcessName") or "proceso desconocido"
+    cmd = _field(ev, "CommandLine")
+    parent = _field(ev, "ParentProcessName")
+    return (f"{_actor(ev)} creó el proceso {proc}"
+            + (f" · línea de comandos: {cmd}" if cmd else "")
+            + (f" · proceso padre {parent}" if parent else "") + ".")
+
+
+def _i4703(ev):
+    privs = _field(ev, "EnabledPrivilegeList")
+    return (f"{_actor(ev)} ajustó los derechos del token"
+            + (f" (habilitados: {privs})" if privs else "") + ".")
+
+
+def _i5805(ev):
+    who = _field(ev, "param1", "ComputerName")
+    return ("NETLOGON rechazó la autenticación del canal seguro"
+            + (f" del equipo {who}" if who else "") + ".")
+
+
+def _i4765(ev):
+    target = _user(ev) or _field(ev, "TargetSid") or "?"
+    source = _field(ev, "SourceUserName") or _field(ev, "SourceSid") or "?"
+    verb = "añadió" if ev.event_id == 4765 else "intentó sin éxito añadir"
+    return (f"{_actor(ev)} {verb} al historial de SID de {target} el SID de {source}"
+            + (f" ({_field(ev, 'SourceSid')})" if _field(ev, "SourceSid") else "") + ".")
 
 
 def _i4794(ev):
@@ -241,7 +312,7 @@ def _i4742(ev):
 
 #: Eventos complementarios (fuera del catálogo de detección) con frase propia.
 _SUPPLEMENTARY: dict[int, Callable[["EvtxEvent"], str]] = {
-    4702: _i4702,
+    4698: _i4698, 4702: _i4702,
 }
 
 
@@ -252,19 +323,80 @@ _TEMPLATES: dict[int, Callable[["EvtxEvent"], str]] = {
     4728: _group("global"), 4732: _group("local"),
     1102: _i1102, 104: _i104, 4697: _service, 7045: _service,
     # Active Directory
+    4688: _i4688, 4703: _i4703, 5805: _i5805, 4702: _i4702,
     4738: _i4738, 4742: _i4742, 4719: _i4719, 4662: _i4662, 5136: _i5136, 4794: _i4794,
+    4765: _i4765, 4766: _i4765,
 }
+
+
+# --- Sysmon y Microsoft Defender (fuera del catálogo: resumen legible de sus campos) ---------
+def _image(ev, name="Image"):
+    return _field(ev, name) or "proceso desconocido"
+
+
+_SYSMON: dict[int, Callable[["EvtxEvent"], str]] = {
+    1: lambda ev: (f"Sysmon: proceso creado {_image(ev)}"
+                   + (f" · línea de comandos: {_field(ev, 'CommandLine')}"
+                      if _field(ev, "CommandLine") else "")
+                   + (f" · proceso padre {_field(ev, 'ParentImage')}"
+                      if _field(ev, "ParentImage") else "")
+                   + (f" · usuario {_field(ev, 'User')}" if _field(ev, "User") else "") + "."),
+    3: lambda ev: (f"Sysmon: {_image(ev)} abrió una conexión de red"
+                   + (f" de {_field(ev, 'SourceIp')}" if _field(ev, "SourceIp") else "")
+                   + (f" a {_field(ev, 'DestinationIp')}" if _field(ev, "DestinationIp") else "")
+                   + (f":{_field(ev, 'DestinationPort')}" if _field(ev, "DestinationPort") else "")
+                   + (f" · usuario {_field(ev, 'User')}" if _field(ev, "User") else "") + "."),
+    10: lambda ev: (f"Sysmon: {_image(ev, 'SourceImage')} accedió al proceso "
+                    f"{_image(ev, 'TargetImage')}"
+                    + (f" (GrantedAccess {_field(ev, 'GrantedAccess')})"
+                       if _field(ev, "GrantedAccess") else "") + "."),
+    11: lambda ev: (f"Sysmon: {_image(ev)} creó el archivo "
+                    f"{_field(ev, 'TargetFilename') or '?'}."),
+    12: lambda ev: (f"Sysmon: {_field(ev, 'EventType') or 'operación'} sobre la clave del "
+                    f"registro {_field(ev, 'TargetObject') or '?'} por {_image(ev)}."),
+    13: lambda ev: (f"Sysmon: valor del registro {_field(ev, 'TargetObject') or '?'} "
+                    f"establecido por {_image(ev)}"
+                    + (f" (datos: {_field(ev, 'Details')})" if _field(ev, "Details") else "")
+                    + "."),
+    17: lambda ev: (f"Sysmon: canalización con nombre creada {_field(ev, 'PipeName') or '?'} "
+                    f"por {_image(ev)}."),
+    18: lambda ev: (f"Sysmon: conexión a la canalización {_field(ev, 'PipeName') or '?'} "
+                    f"desde {_image(ev)}."),
+}
+
+
+def _defender(ev):
+    threat = _field(ev, "Threat Name", "ThreatName") or "amenaza sin nombre"
+    path = _field(ev, "Path")
+    action = _field(ev, "Action Name", "ActionName")
+    verb = "detectó" if ev.event_id == 1116 else "aplicó una acción sobre"
+    return (f"Microsoft Defender {verb} {threat}" + (f" en {path}" if path else "")
+            + (f" (acción: {action})" if action else "") + ".")
+
+
+def _external(ev: "EvtxEvent") -> Optional[Callable[["EvtxEvent"], str]]:
+    provider = (ev.provider or "").lower()
+    channel = (ev.channel or "").lower()
+    if "sysmon" in provider or "sysmon" in channel:
+        return _SYSMON.get(ev.event_id)
+    if ("defender" in provider or "defender" in channel) and ev.event_id in (1116, 1117):
+        return _defender
+    return None
 
 
 def interpret(ev: "EvtxEvent") -> str:
     """Frase interpretativa del evento (o descripción genérica si no está catalogado)."""
-    fn = _TEMPLATES.get(ev.event_id) if ev.definition else None
+    # Fuentes externas (Sysmon, Defender) primero: sus Event ID se repiten entre proveedores.
+    fn = _external(ev)
+    if fn is None and ev.definition:
+        fn = _TEMPLATES.get(ev.event_id) or _SUPPLEMENTARY.get(ev.event_id)
     if fn is None and supplementary_description(ev.event_id, ev.provider):
         fn = _SUPPLEMENTARY.get(ev.event_id)
     if fn is None:
         return f"{ev.description} ({ev.provider or 'proveedor desconocido'})."
     try:
-        return fn(ev)
+        # A′1: ningún código %%NNNN ni %{GUID} sale sin traducir a la línea de tiempo.
+        return translate_message_codes(fn(ev))
     except Exception:  # un campo malformado nunca debe romper el análisis
         return ev.description
 

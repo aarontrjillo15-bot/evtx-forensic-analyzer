@@ -107,8 +107,11 @@ def test_network_logons_and_pass_the_hash():
              LogonProcessName="NtLmSsp ", KeyLength="0")
     sc.logon(10, "admin", "-", lt=9, LogonProcessName="seclogo")
     found = RemoteLogonDetector().detect(ctx(sc))
-    pth = [f for f in found if f.title == "Posible Pass-the-Hash"]
-    assert len(pth) == 1 and pth[0].event_count == 2 and pth[0].severity is Severity.HIGH
+    # §1.7 (v1.2.2): cada rama (tipo 9 seclogo / tipo 3 NTLM KeyLength 0) es su propio
+    # hallazgo, para que la descripción cite solo la condición que coincidió.
+    pth = [f for f in found if f.title.startswith("Posible Pass-the-Hash")]
+    assert len(pth) == 2 and all(f.event_count == 1 and f.severity is Severity.HIGH for f in pth)
+    assert {f.extra["branch"] for f in pth} == {"seclogo", "ntlm"}
     assert any(f.title.startswith("Accesos de red de CORP\\admin") for f in found)
 
 
@@ -154,7 +157,9 @@ def test_record_id_gap_and_silence():
     assert found["AF-003"].severity is Severity.INFO
     assert "AF-002" not in rules(LogGapDetector().detect(ctx(sc, complete=False)))
     assert found["AF-002"].affected_users == [] and found["AF-003"].affected_users == []
-    assert "exportación filtrada" in found["AF-002"].description
+    # A″3: sin cabecera disponible el hueco es «no verificable», ya no «sin indicio de
+    # exportación filtrada».
+    assert "no se dispone de la cabecera" in found["AF-002"].description
 
 
 def test_record_id_gap_support_ids_are_unique():

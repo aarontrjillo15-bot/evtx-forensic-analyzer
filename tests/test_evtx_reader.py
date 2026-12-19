@@ -45,7 +45,8 @@ def test_security_semantics(security):
     assert "fsir" in stats.users and "archir" in stats.users
     first = events[0]
     assert first.process_id == 456 and first.thread_id == 460
-    assert all(e.source_file == SECURITY.name for e in events)
+    # A5 (v1.2.2): source_file es la clave por ruta completa; source_name, el nombre a mostrar.
+    assert all(e.source_file == str(SECURITY) and e.source_name == SECURITY.name for e in events)
 
 
 def test_system_os_and_services(system):

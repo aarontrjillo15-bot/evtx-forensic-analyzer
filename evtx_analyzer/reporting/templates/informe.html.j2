@@ -134,7 +134,7 @@
       <div><b>Fecha del informe:</b><span>{{ j.date_short }}{% if j.locality %}, {{ j.locality }}{% endif %}</span></div>
       <div><b>{{ j.expert_label }}:</b><span>{{ j.expert.name }}</span></div>
       {% if j.requester %}<div><b>Entidad solicitante:</b><span>{{ j.requester }}</span></div>{% endif %}
-      <div><b>Normas:</b><span>{{ meta.norms | join(", ") }}</span></div>
+      <div><b>Normas:</b><span>{{ meta.norms_text }}</span></div>
     </div>
   </div>
 
@@ -176,6 +176,7 @@
     <thead><tr>{% for k in ex.kpis %}<th>{{ k.label }}</th>{% endfor %}</tr></thead>
     <tbody><tr>{% for k in ex.kpis %}<td><b>{{ k.value }}</b><br><span class="small">{{ k.detail }}</span></td>{% endfor %}</tr></tbody>
   </table></div>
+  {% for n in ex.kpi_notes %}<p class="small muted">{{ n }}</p>{% endfor %}
   <h3>Respuesta a las proposiciones</h3>
   <div class="table-wrap"><table>
     <thead><tr><th class="num">N.º</th><th>Proposición</th><th>Respuesta</th></tr></thead>
@@ -187,7 +188,7 @@
 <section class="sec" id="sec-2">
   <h2>2. {{ meta.sections[1].title }}</h2>
   <p>{{ object.purpose }}</p>
-  <h3>Proposiciones de la prueba pericial</h3>
+  <h3>{{ object.propositions_title }}</h3>
   <ol>{% for pr in object.propositions %}<li>{{ pr.text }}</li>{% endfor %}</ol>
 </section>
 
@@ -262,7 +263,7 @@
   <h2>6. {{ meta.sections[5].title }}</h2>
   <h3>6.1 Métodos</h3>
   <div class="table-wrap"><table>
-    <thead><tr><th style="width:170px">Método</th><th>Aplicación en este peritaje</th></tr></thead>
+    <thead><tr><th style="width:170px">Método</th><th>{{ m.application_header }}</th></tr></thead>
     <tbody>{% for x in m.methods %}<tr><td><b>{{ x.name }}</b></td><td>{{ x.text }}</td></tr>{% endfor %}</tbody>
   </table></div>
   <h3>6.2 Procedimiento (NIST SP 800-86)</h3>
@@ -340,7 +341,7 @@
   </table></div>
 
   <h3>7.4 Matriz de hallazgos y correlación MITRE ATT&amp;CK</h3>
-  <p class="muted">{{ an.findings | length }} hallazgo(s) · técnicas: {{ an.techniques | join(", ") or "—" }}.</p>
+  <p class="muted">{{ an.findings | length }} hallazgo(s) · técnicas: {{ an.techniques_text }}.</p>
   <div class="table-wrap"><table>
     <thead><tr><th>Ref.</th><th>Hallazgo y significado</th><th>Técnica MITRE ATT&amp;CK</th><th>Ejecutado por</th><th>Severidad</th><th>Respaldo</th><th>Periodo (UTC)</th></tr></thead>
     <tbody>{% for f in an.findings %}<tr>
@@ -349,7 +350,7 @@
       <td>{% for t in f.mitre %}<span class="mono">{{ t.id }}</span> {{ t.name }}{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</td>
       <td>{{ f.actor }}</td>
       <td>{{ sev(f.severity, f.severity_label) }}</td>
-      <td class="small">Event ID {{ f.event_ids }}<br>{{ f.event_count }} reg.: {{ f.record_ids[:4] | join(", ") }}{% if f.event_count > 4 %}…{% endif %}</td>
+      <td class="small">Event ID {{ f.event_ids }}<br>{{ f.event_count }} reg.: {{ f.record_ids_short }}</td>
       <td class="nowrap mono">{{ f.first_seen[:19] }}<br>{{ f.last_seen[:19] }}</td></tr>
     {% else %}<tr><td colspan="7" class="muted">Sin hallazgos.</td></tr>{% endfor %}</tbody>
   </table></div>
@@ -362,15 +363,22 @@
     <dl>
       <dt>Técnica MITRE</dt><dd>{% for t in f.mitre %}{{ t.id }} {{ t.name }}{% if not loop.last %}; {% endif %}{% else %}Sin técnica asociada{% endfor %}</dd>
       <dt>Interpretación</dt><dd>{{ f.impact }}</dd>
+      <dt>Valores observados</dt><dd>{% for e in f.evidence %}<span class="mono">{{ e.field }}</span> = {{ e.value }}{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</dd>
       <dt>Ejecutado por</dt><dd>{{ f.actor }}</dd>
+      {% if f.rule_id == "MW-001" %}<dt>Contexto de la detección</dt><dd>{{ f.detection_context }}</dd>
+      <dt>Proceso</dt><dd>{{ f.detection_process }}</dd>{% endif %}
       <dt>Periodo (UTC)</dt><dd>{{ f.first_seen }} a {{ f.last_seen }}</dd>
       <dt>Periodo (hora local)</dt><dd>{{ f.first_local }} a {{ f.last_local }}</dd>
-      <dt>Registros de respaldo</dt><dd>{{ f.event_count }} · Event ID {{ f.event_ids }} · EventRecordID {{ f.record_ids | join(", ") }}{% if f.record_ids_more %} (+{{ f.record_ids_more }} más){% endif %}</dd>
+      <dt>Registros de respaldo</dt><dd>{{ f.event_count }} · Event ID {{ f.event_ids }} · EventRecordID {{ f.record_ids_text }}</dd>
       <dt>Archivo(s)</dt><dd>{{ f.sources }}</dd>
       <dt>Cuentas</dt><dd>{{ f.users }}</dd>
       <dt>IPs de origen</dt><dd>{{ f.ips }}</dd>
       <dt>Reproducción</dt><dd>{{ f.reproduce }}</dd>
     </dl>
+    {% if f.sequences %}<div class="table-wrap"><table>
+      <thead><tr><th>Archivo</th><th>Canal</th><th>Equipo</th><th class="num">Faltantes</th><th class="num">Tramos</th><th>Estado</th></tr></thead>
+      <tbody>{% for s in f.sequences %}<tr><td>{{ s.file }}</td><td>{{ s.channel }}</td><td>{{ s.computer }}</td><td class="num">{{ s.missing }}</td><td class="num">{{ s.ranges }}</td><td>{{ s.state }}</td></tr>{% endfor %}</tbody>
+    </table></div>{% endif %}
   </div>
   {% endfor %}
 
@@ -388,7 +396,9 @@
     <thead><tr><th>Periodo sin actividad: desde</th><th>Hasta</th><th class="num">Duración</th></tr></thead>
     <tbody>{% for g in af.silence_gaps %}<tr><td>{{ g.start }}</td><td>{{ g.end }}</td><td class="num">{{ g.duration }}</td></tr>{% endfor %}</tbody>
   </table></div>
+  {% else %}<p id="silence-empty">{{ af.silence_empty }}</p>
   {% endif %}
+  <p id="coverage">{{ af.coverage }}</p>
   <p class="small">Detenciones del servicio de registro (1100): {{ af.service_stops }}, normalmente asociadas a apagados del equipo.</p>
 </section>
 
@@ -418,6 +428,16 @@
   </div>
   {% endfor %}
   <p><b>Valoración general.</b> {{ c.general }}</p>
+  {% for scope_rows, scope_title in [(c.levels.computers, "Nivel por equipo"), (c.levels.domains, "Nivel por dominio")] %}{% if scope_rows %}
+  <h3>{{ scope_title }}</h3>
+  <div class="table-wrap"><table class="levels" data-scope="{{ scope_rows[0].scope }}">
+    <thead><tr><th>{{ "Equipo" if scope_rows[0].scope == "equipo" else "Dominio" }}</th><th>Nivel</th><th>Hallazgo que lo fija</th></tr></thead>
+    <tbody>{% for l in scope_rows %}<tr><td>{{ l.name }}{% if l.aliases %} <span class="small">(alias: {{ l.aliases }})</span>{% endif %}{% if l.computers %}<br><span class="small">{{ l.computers }}</span>{% endif %}</td>
+      <td class="nowrap">{% if l.severity %}{{ sev(l.severity, l.level) }}{% else %}{{ l.level }}{% endif %}</td>
+      <td>{% if l.ref %}<a href="#h-{{ l.ref[2:] | int }}">{{ l.ref }}</a> {{ l.finding }}{% else %}—{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}{% endfor %}
+  <p class="small"><b>Criterios de respuesta.</b> {% for v in c.verdict_criteria %}{{ v.verdict }}: {{ v.criterion }}.{% if not loop.last %} {% endif %}{% endfor %}</p>
   <p class="small">{{ c.note }}</p>
   <p class="formula">{{ c.closing_formula }}</p>
   <div class="signature">
@@ -431,10 +451,17 @@
 {# ---------------------------------------------------------------- 10 #}
 <section class="sec" id="sec-10">
   <h2>10. {{ meta.sections[9].title }}</h2>
-  {% if recommendations.note %}<p class="alert" data-warning="HISTORICAL">{{ recommendations.note }}</p>{% endif %}
-  <div class="table-wrap"><table>
+  {% if recommendations.historical_note %}<p class="alert" data-warning="HISTORICAL">{{ recommendations.historical_note }}</p>{% endif %}
+  <p class="small muted">{{ recommendations.context_note }}</p>
+  <h3>Medidas por familia de hallazgos</h3>
+  {% if recommendations["items"] %}<div class="table-wrap"><table>
     <thead><tr><th style="width:110px">Prioridad</th><th>Medida</th><th style="width:120px">Hallazgos</th></tr></thead>
-    <tbody>{% for r in recommendations["items"] %}<tr><td><b>{{ r.priority }}</b></td><td>{{ r.action }}</td><td class="mono">{{ r.rules or "—" }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for r in recommendations["items"] %}<tr><td><b>{{ r.priority }}</b></td><td>{{ r.action }}{% if r.rule_recommendations %}<ul class="small">{% for x in r.rule_recommendations %}<li>{{ x.text }} ({{ x.refs }})</li>{% endfor %}</ul>{% endif %}</td><td class="mono">{{ r.rules or "—" }}</td></tr>{% endfor %}</tbody>
+  </table></div>{% else %}<p class="muted">Sin hallazgos que requieran medidas por familia.</p>{% endif %}
+  <h3>Medidas transversales</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th style="width:110px">Tipo</th><th>Medida</th></tr></thead>
+    <tbody>{% for r in recommendations.transversal %}<tr><td><b>{{ r.priority }}</b></td><td>{{ r.action }}</td></tr>{% endfor %}</tbody>
   </table></div>
 </section>
 
@@ -454,16 +481,24 @@
   </table></div>
   <h3>Anexo C. Identificadores de seguridad (SID) resueltos</h3>
   <div class="table-wrap"><table>
-    <thead><tr><th>SID</th><th>Cuenta</th></tr></thead>
-    <tbody>{% for s in ax.sid_map %}<tr><td class="mono">{{ s.sid }}</td><td>{{ s.account }}</td></tr>
-    {% else %}<tr><td colspan="2" class="muted">Sin SID resueltos.</td></tr>{% endfor %}</tbody>
+    <thead><tr><th>SID</th><th>Cuenta</th><th>Usuario único</th></tr></thead>
+    <tbody>{% for s in ax.sid_map %}<tr><td class="mono">{{ s.sid }}</td><td>{{ s.account }}</td><td>{{ s.user }}</td></tr>
+    {% else %}<tr><td colspan="3" class="muted">Sin SID resueltos.</td></tr>{% endfor %}</tbody>
   </table></div>
-  <h3>Anexo D. Sesiones privilegiadas o remotas</h3>
+  {% if ax.sid_note %}<p class="small muted">{{ ax.sid_note }}</p>{% endif %}
+  <h3>{{ ax.sessions_heading }}</h3>
   <div class="table-wrap"><table>
     <thead><tr><th>Cuenta</th><th>Equipo</th><th class="num">Tipo</th><th>Inicio (UTC)</th><th>Fin (UTC)</th><th>Privilegiada</th></tr></thead>
     <tbody>{% for s in ax.sessions %}<tr><td>{{ s.user }}</td><td>{{ s.computer }}</td><td class="num">{{ s.logon_type }}</td><td class="nowrap">{{ s.start }}</td><td class="nowrap">{{ s.end }}</td><td>{{ "Sí" if s.privileged else "No" }}</td></tr>
     {% else %}<tr><td colspan="6" class="muted">Sin sesiones privilegiadas ni remotas.</td></tr>{% endfor %}</tbody>
   </table></div>
+  <h3 id="anexo-tramos">{{ ax.gap_annex_heading }}</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Hallazgo</th><th>Archivo</th><th>Canal</th><th>Equipo</th><th class="num">EventRecordID</th><th class="num">Faltantes</th><th class="num">Tramos</th><th>Estado</th></tr></thead>
+    <tbody>{% for g in ax.gap_ranges %}<tr><td class="mono">{{ g.ref }}</td><td>{{ g.file }}</td><td>{{ g.channel }}</td><td>{{ g.computer }}</td><td class="num mono">{{ g.range }}</td><td class="num">{{ g.missing }}</td><td class="num">{{ g.ranges }}</td><td>{{ g.state }}</td></tr>
+    {% else %}<tr><td colspan="8" class="muted">Sin secuencias de EventRecordID con huecos.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% if ax.gap_ranges %}<p class="small">Una fila por secuencia (archivo y canal). La lista completa de tramos faltantes está en la exportación JSON y en el CSV de tramos.</p>{% endif %}
   <p class="small">Anexos digitales: los archivos CSV y JSON generados junto con este informe contienen las tablas completas. El SHA-256 de cada archivo emitido queda registrado en la cadena de custodia del caso.</p>
 </section>
 

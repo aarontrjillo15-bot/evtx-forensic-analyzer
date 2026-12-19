@@ -6,7 +6,9 @@ from collections import Counter
 
 import customtkinter as ctk
 
+from ...analysis.identities import unique_ips
 from ...core.models import Finding, Severity
+from ...core.text import lista_legible
 from .. import theme as T
 from ..controller import fmt_int
 from ..widgets import (Badge, EmptyState, ScrollableFrame, SectionTitle, ghost_button,
@@ -163,9 +165,11 @@ class ThreatsView(View):
         period = (f"{f.first_seen:%Y-%m-%d %H:%M:%S}" if f.first_seen == f.last_seen else
                   f"{f.first_seen:%Y-%m-%d %H:%M} → {f.last_seen:%Y-%m-%d %H:%M}")
         cells = [("PERIODO (UTC)", period), ("EVENTOS DE RESPALDO", fmt_int(f.event_count)),
-                 ("CUENTAS", ", ".join(f.affected_users[:4]) + ("…" if len(f.affected_users) > 4 else "")
-                  or "—"),
-                 ("IPs DE ORIGEN", ", ".join(f.source_ips[:4]) or "—")]
+                 ("CUENTAS", lista_legible(f.affected_users, 4, cosa="cuenta",
+                                           plural_cosa="cuentas", vacio="—")),
+                 ("IPs DE ORIGEN", lista_legible(unique_ips(f.source_ips).all, 4,
+                                                  cosa="dirección", plural_cosa="direcciones",
+                                                  vacio="—"))]
         for i, (k, v) in enumerate(cells):
             cell = ctk.CTkFrame(foot, fg_color="transparent")
             cell.grid(row=0, column=i, sticky="nw", padx=12, pady=8)

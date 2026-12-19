@@ -314,11 +314,11 @@ class TimelineView(View):
             self._set_xml("", "Espere a que termine la tarea en curso…")
             return
         self._xml_for = (ev.source_file, ev.record_id)
-        self._set_xml("", f"Leyendo registro #{ev.record_id} desde {ev.source_file}…")
+        self._set_xml("", f"Leyendo registro #{ev.record_id} desde {ev.source_name}…")
 
         def done(xml):
             if self.selected is ev:
-                self._set_xml(xml, f"#{ev.record_id} · {ev.source_file}")
+                self._set_xml(xml, f"#{ev.record_id} · {ev.source_name}")
 
         def failed(exc):
             self._xml_for = None

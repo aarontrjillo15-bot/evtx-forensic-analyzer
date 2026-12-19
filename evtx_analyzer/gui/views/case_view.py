@@ -7,7 +7,7 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
-from ...core.case_manager import EVIDENCE_TYPES
+from ...core.case_manager import CASE_CONTEXT_LABELS, EVIDENCE_TYPES
 from ...core.evidence import EvidenceItem
 from .. import theme as T
 from ..controller import FILTERED_EXPORT_NOTICE, human_size
@@ -21,7 +21,7 @@ ACTION_LABELS = {
     "CASO_ACTUALIZADO": "Caso actualizado",
     "EVIDENCIA_IDENTIFICADA": "Evidencia identificada",
     "HASH_PRE_ANALISIS": "Hash PRE-análisis",
-    "HASH_POST_ANALYSIS": "Hash POST-análisis",
+    "HASH_POST_ANALISIS": "Hash POST-análisis",
     "HASH_MANUAL": "Verificación manual",
     "ANALISIS_INICIADO": "Análisis iniciado",
     "ANALISIS_FINALIZADO": "Análisis finalizado",
@@ -79,6 +79,9 @@ class CaseView(View):
                                            required=True)
         self.f_org = LabeledEntry(b, "Organización", "Laboratorio, empresa o institución")
         self.f_type = LabeledEntry(b, "Tipo de evidencia", values=EVIDENCE_TYPES)
+        # 2.6: el contexto declarado fija la urgencia de las recomendaciones del informe.
+        self.f_context = LabeledEntry(b, "Contexto del caso",
+                                      values=tuple(CASE_CONTEXT_LABELS.values()))
         self.f_authority = LabeledEntry(b, "Autoridad destinataria (opcional)",
                                         "Juzgado, fiscalía, tribunal o cliente")
         self.f_reference = LabeledEntry(b, "Expediente / causa (opcional)", "N.º de expediente")
@@ -86,7 +89,8 @@ class CaseView(View):
         self.f_desc = LabeledEntry(b, "Descripción del caso", multiline=True, height=86)
         self.f_obs = LabeledEntry(b, "Observaciones", multiline=True, height=70)
         layout = [(self.f_number, 0, 0, 1), (self.f_date, 0, 1, 1), (self.f_name, 1, 0, 2),
-                  (self.f_investigator, 2, 0, 1), (self.f_org, 2, 1, 1), (self.f_type, 3, 0, 2),
+                  (self.f_investigator, 2, 0, 1), (self.f_org, 2, 1, 1), (self.f_type, 3, 0, 1),
+                  (self.f_context, 3, 1, 1),
                   (self.f_authority, 4, 0, 2), (self.f_reference, 5, 0, 1),
                   (self.f_locality, 5, 1, 1), (self.f_desc, 6, 0, 2), (self.f_obs, 7, 0, 2)]
         for w, r, c, span in layout:
@@ -104,7 +108,9 @@ class CaseView(View):
                 "analysis_date": self.f_date.get(), "evidence_type": self.f_type.get(),
                 "description": self.f_desc.get(), "observations": self.f_obs.get(),
                 "authority": self.f_authority.get(), "case_reference": self.f_reference.get(),
-                "locality": self.f_locality.get()}
+                "locality": self.f_locality.get(),
+                "context": next((k for k, v in CASE_CONTEXT_LABELS.items()
+                                 if v == self.f_context.get()), "")}
 
     def _fill_form(self) -> None:
         case = self.ctl.case
@@ -117,6 +123,7 @@ class CaseView(View):
             self.f_number.set(self.ctl.suggest_case_number())
             self.f_date.set(date.today().isoformat())
             self.f_type.set(EVIDENCE_TYPES[0])
+            self.f_context.set(CASE_CONTEXT_LABELS[""])
             self.save_btn.configure(text="Crear caso")
             self.form_hint.configure(text="")
             return
@@ -126,6 +133,7 @@ class CaseView(View):
         self.f_investigator.set(case.investigator)
         self.f_org.set(case.organization)
         self.f_type.set(case.evidence_type)
+        self.f_context.set(CASE_CONTEXT_LABELS.get(case.context, CASE_CONTEXT_LABELS[""]))
         self.f_desc.set(case.description)
         self.f_obs.set(case.observations)
         self.f_authority.set(case.authority)

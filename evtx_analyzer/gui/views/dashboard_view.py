@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import customtkinter as ctk
 
+from ...analysis.identities import users_kpi
 from ...core.models import EventCategory, Severity
 from .. import theme as T
 from ..controller import fmt_int, human_duration
@@ -168,8 +169,8 @@ class DashboardView(View):
         self.k_events.set(fmt_int(s.total_events), f"{fmt_int(s.relevant_events)} de interés forense")
         self.k_critical.set(str(crit), f"{high} altas · {s.findings_total} hallazgos en total",
                             T.DANGER if crit else T.TEXT)
-        self.k_users.set(str(len(s.accounts)),
-                         f"{len(s.top_source_ips)} IPs de origen distintas")
+        # Bloque 2: mismas cifras y definición que el informe (identities).
+        self.k_users.set(*users_kpi(s.users, s.ips))
         span = (s.end - s.start).total_seconds() if s.start and s.end else 0
         self.k_span.set(human_duration(span) if span else "—",
                         f"{s.start:%Y-%m-%d} → {s.end:%Y-%m-%d}" if s.start else "")

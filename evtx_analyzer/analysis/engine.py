@@ -18,7 +18,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Optional, Sequence
 
-from ..core.models import EvtxEvent, Finding, Severity
+from ..core.models import EvtxEvent, Finding, Severity, evidence_key
 from ..parser.evtx_reader import EvtxReader, ParseStats, count_expected_records
 from .contamination import CROSS_DOMAIN, TIME_GAP, AnalysisWarning, detect_contamination
 from .detectors import DetectionConfig, DetectionContext, Detector, run_detectors
@@ -68,10 +68,15 @@ class AnalysisResult:
 
     def events_for(self, finding: Finding) -> list[EvtxEvent]:
         """Eventos de soporte de un hallazgo (para el detalle y los anexos)."""
+        keys = finding.extra.get("support_keys")
+        if keys:   # A″3: soporte exacto (archivo, registro) en hallazgos de varios archivos
+            wanted = {(k, int(r)) for k, r in keys}
+            return [e for e in self.timeline
+                    if (evidence_key(e.source_file), e.record_id) in wanted]
         ids = set(finding.record_ids)
         sources = set(finding.extra.get("sources", []))
-        return [e for e in self.timeline
-                if e.record_id in ids and (not sources or e.source_file in sources)]
+        return [e for e in self.timeline if e.record_id in ids
+                and (not sources or evidence_key(e.source_file) in sources)]
 
     def to_dict(self) -> dict:
         return {
@@ -102,11 +107,20 @@ class ForensicAnalyzer:
         timeline = Timeline(events)
         resolver = SidResolver(timeline)
         sessions = build_sessions(timeline)
-        ctx = DetectionContext(timeline=timeline, resolver=resolver, config=self.config,
-                               complete=complete)
+        stats = parse_stats or []
+        ctx = DetectionContext(
+            timeline=timeline, resolver=resolver, config=self.config, complete=complete,
+            # Claves por ruta completa, igual que EvtxEvent.source_file (no por nombre base).
+            filtered_sources=frozenset(evidence_key(p.file_path)
+                                       for p in stats if p.looks_filtered),
+            records_seen={evidence_key(p.file_path): p.records_seen for p in stats},
+            incomplete_sources=frozenset(evidence_key(p.file_path)
+                                         for p in stats if p.incomplete_copy),
+            header_complete_sources=frozenset(evidence_key(p.file_path)
+                                              for p in stats if p.header_complete))
         findings = run_detectors(ctx, self.detectors)
         summary = build_summary(timeline, findings, sessions, resolver)
-        warnings = detect_contamination(timeline)
+        warnings = detect_contamination(timeline) + list(ctx.diagnostics)
         return AnalysisResult(timeline, sessions, findings, summary, resolver, self.config,
                               parse_stats or [], warnings)
 

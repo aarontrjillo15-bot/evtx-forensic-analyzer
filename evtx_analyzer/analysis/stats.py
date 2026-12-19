@@ -16,12 +16,36 @@ from typing import Iterable, Optional
 
 from ..core.event_catalog import EVENT_CATALOG
 from ..core.interpretation import is_system_account
-from ..core.models import EvtxEvent, Finding, Severity
+from ..core.models import EvtxEvent, Finding, Severity, real_ip
+from .identities import IpSet, UserSet, unique_ips, unique_users
 from .sessions import LogonSession
 from .sid_resolver import SidResolver
 from .timeline import Timeline
 
 TOP_N = 10
+
+# Política de recuento de hallazgos (v1.2.2, A1)
+# ----------------------------------------------
+# * ``findings_total`` cuenta TODOS los hallazgos, informativos y bajos incluidos.
+# * El desglose enumera todos los cubos de severidad presentes, de mayor a menor, y omite
+#   los vacíos: "N hallazgos: a críticos, b altos, c medios, d bajos, e informativos". La
+#   suma de los cubos es siempre ``findings_total``. ``severity_breakdown`` es la única
+#   implementación y la usan el resumen, el KPI, la matriz y los anexos.
+# * El nivel global (``max_severity``) lo fija el hallazgo más grave; los informativos nunca
+#   lo elevan (con solo informativos, el nivel es INFO: "sin hallazgos relevantes").
+SEVERITY_WORDS = {
+    Severity.CRITICAL: ("crítico", "críticos"),
+    Severity.HIGH: ("alto", "altos"),
+    Severity.MEDIUM: ("medio", "medios"),
+    Severity.LOW: ("bajo", "bajos"),
+    Severity.INFO: ("informativo", "informativos"),
+}
+
+
+def severity_breakdown(counts: Counter) -> str:
+    """'1 crítico, 2 informativos' (orden de mayor a menor, sin cubos vacíos)."""
+    return ", ".join(f"{counts[sev]} {SEVERITY_WORDS[sev][counts[sev] != 1]}"
+                     for sev in sorted(Severity, reverse=True) if counts.get(sev))
 
 RISK_VERDICTS = {
     Severity.CRITICAL: "CRÍTICO: hay evidencia de compromiso o de acciones antiforenses que "
@@ -52,7 +76,13 @@ class ForensicSummary:
     #: Cuentas reales identificadas en la evidencia (sin cuentas del sistema, SIDs sin
     #: resolver ni nombres probados en logons fallidos contra usuarios inexistentes).
     accounts: list[str] = field(default_factory=list)
+    #: Usuarios únicos e IPs de origen reales (Bloque 2, 2.1 y 2.2).
+    users: UserSet = field(default_factory=UserSet)
+    ips: IpSet = field(default_factory=IpSet)
     top_source_ips: Counter = field(default_factory=Counter)
+    #: Orígenes registrados que no son una dirección IP (p. ej. «LOCAL»): fuera de las
+    #: tablas de IPs, declarados en las limitaciones (cierre de B2, 0.5.d).
+    non_ip_sources: Counter = field(default_factory=Counter)
     top_workstations: Counter = field(default_factory=Counter)
     failed_by_user: Counter = field(default_factory=Counter)
     failed_by_ip: Counter = field(default_factory=Counter)
@@ -98,7 +128,10 @@ class ForensicSummary:
             "top_users": _top(self.top_users),
             "accounts": list(self.accounts),
             "unique_accounts": len(self.accounts),
+            "source_ips": {"ipv4": list(self.ips.ipv4), "ipv6": list(self.ips.ipv6),
+                           "total": len(self.ips)},
             "top_source_ips": _top(self.top_source_ips),
+            "non_ip_sources": _top(self.non_ip_sources),
             "top_workstations": _top(self.top_workstations),
             "authentication": {
                 "successful": self.logons_ok, "failed": self.logons_failed,
@@ -124,45 +157,10 @@ class ForensicSummary:
         }
 
 
-#: SubStatus de 4625 que indica que la cuenta no existe (el nombre lo tecleó el atacante).
-_UNKNOWN_USER_STATUS = "0xc0000064"
-
-
-def _is_sid(value: str) -> bool:
-    return value.upper().startswith("S-1-")
-
-
 def identified_accounts(events: Iterable[EvtxEvent], resolver: SidResolver,
                         sessions: Iterable[LogonSession] = ()) -> list[str]:
-    """Cuentas reales presentes en la evidencia, unificadas por nombre (forma con dominio).
-
-    Se consideran la cuenta afectada y la cuenta que ejecuta cada evento del catálogo y los
-    usuarios de las sesiones reconstruidas. Se excluyen cuentas del sistema y de equipo,
-    SIDs sin resolver y los nombres de 4625 con SubStatus 0xC0000064 (usuario inexistente).
-    """
-    display: dict[str, str] = {}
-
-    def add(user: str) -> None:
-        user = (user or "").strip()
-        if not user or user in ("-", "?") or _is_sid(user) or is_system_account(user):
-            return
-        key = user.split("\\")[-1].lower()
-        if "\\" in user or key not in display:
-            display[key] = user
-
-    for ev in events:
-        if not ev.is_relevant:
-            continue
-        if not (ev.event_id == 4625
-                and ev.get_field("SubStatus").lower() == _UNKNOWN_USER_STATUS):
-            add(resolver.account_of(ev))
-        subject = ev.subject_user
-        if subject:
-            domain = ev.get_field("SubjectDomainName")
-            add(f"{domain}\\{subject}" if domain and domain != "-" else subject)
-    for sess in sessions:
-        add(sess.user)
-    return sorted(display.values(), key=str.lower)
+    """Nombres de los usuarios únicos (2.1): delega en :func:`identities.unique_users`."""
+    return unique_users(events, resolver, (x.user for x in sessions)).names
 
 
 def build_summary(timeline: Timeline, findings: Iterable[Finding] = (),
@@ -194,8 +192,13 @@ def build_summary(timeline: Timeline, findings: Iterable[Finding] = (),
             if "\\" in user or key not in display:
                 display[key] = user
             s.top_users[key] += 1
-        if ev.source_ip:
-            s.top_source_ips[ev.source_ip] += 1
+        # Cierre de B2 (0.5.d): la tabla de orígenes solo cuenta direcciones reales; el
+        # resto se cuenta aparte para declararlo en las limitaciones.
+        ip = real_ip(ev.source_ip)
+        if ip:
+            s.top_source_ips[ip] += 1
+        elif ev.source_ip:
+            s.non_ip_sources[ev.source_ip] += 1
         if ev.workstation:
             s.top_workstations[ev.workstation] += 1
         if ev.event_id == 4624:
@@ -205,8 +208,8 @@ def build_summary(timeline: Timeline, findings: Iterable[Finding] = (),
         elif ev.event_id == 4625:
             s.logons_failed += 1
             s.failed_by_user[ev.target_user or "?"] += 1
-            if ev.source_ip:
-                s.failed_by_ip[ev.source_ip] += 1
+            if ip:
+                s.failed_by_ip[ip] += 1
             s.failure_reasons[ev.failure_reason or "n/d"] += 1
 
     # Unifica 'fsir' y 'EQUIPO\\fsir' bajo la forma con dominio.
@@ -214,7 +217,11 @@ def build_summary(timeline: Timeline, findings: Iterable[Finding] = (),
     s.daily_activity = Timeline(relevant).histogram("day")
 
     sessions = list(sessions)
-    s.accounts = identified_accounts(relevant, resolver, sessions)
+    # Bloque 2: usuarios e IPs se calculan una vez aquí; panel, conclusiones y anexos leen
+    # estos conjuntos.
+    s.users = unique_users(relevant, resolver, (x.user for x in sessions))
+    s.accounts = s.users.names
+    s.ips = unique_ips(ev.source_ip for ev in relevant)
     s.sessions_total = len(sessions)
     s.sessions_remote = sum(1 for x in sessions if x.is_remote)
     s.sessions_privileged = sum(1 for x in sessions if x.privileged)
@@ -224,5 +231,7 @@ def build_summary(timeline: Timeline, findings: Iterable[Finding] = (),
     for f in findings:
         s.findings_by_severity[f.severity] += 1
         s.findings_by_rule[f.rule_id] += 1
-    s.max_severity = max((f.severity for f in findings), default=Severity.INFO)
+    # Ver "Política de recuento": los informativos no elevan el nivel global.
+    s.max_severity = max((f.severity for f in findings if f.severity > Severity.INFO),
+                         default=Severity.INFO)
     return s

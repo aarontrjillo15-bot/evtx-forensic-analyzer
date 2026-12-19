@@ -20,6 +20,11 @@ SYSTEM = "System"
 PROV_SECURITY = "Microsoft-Windows-Security-Auditing"
 PROV_EVENTLOG = "Microsoft-Windows-Eventlog"
 PROV_SCM = "Service Control Manager"
+PROV_NETLOGON = "NETLOGON"
+PROV_SYSMON = "Microsoft-Windows-Sysmon"
+CH_SYSMON = "Microsoft-Windows-Sysmon/Operational"
+PROV_DEFENDER = "Microsoft-Windows-Windows Defender"
+CH_DEFENDER = "Microsoft-Windows-Windows Defender/Operational"
 
 
 @dataclass(frozen=True)
@@ -91,6 +96,16 @@ _DEFINITIONS: tuple[EventDefinition, ...] = (
                     "Cambio de la contraseña de la cuenta local DSRM de un controlador de "
                     "dominio: permite persistencia con acceso administrativo al DC incluso "
                     "fuera del dominio.", "T1098 - Account Manipulation"),
+    EventDefinition(4765, "Historial de SID añadido a una cuenta",
+                    EventCategory.ACCOUNT_MANAGEMENT, Severity.HIGH, SECURITY, PROV_SECURITY,
+                    "SIDHistory de la cuenta destino recibe el SID de la cuenta origen: la "
+                    "cuenta hereda sus permisos (suplantación por historial de SID).",
+                    "T1134.005 - Access Token Manipulation: SID-History Injection"),
+    EventDefinition(4766, "Intento fallido de añadir historial de SID a una cuenta",
+                    EventCategory.ACCOUNT_MANAGEMENT, Severity.MEDIUM, SECURITY, PROV_SECURITY,
+                    "Intento rechazado de escribir SIDHistory; indica preparación de una "
+                    "suplantación por historial de SID.",
+                    "T1134.005 - Access Token Manipulation: SID-History Injection"),
     EventDefinition(4738, "Cuenta de usuario modificada", EventCategory.ACCOUNT_MANAGEMENT,
                     Severity.MEDIUM, SECURITY, PROV_SECURITY,
                     "Cambios en atributos de la cuenta (UAC, SPN, SIDHistory, expiración de "
@@ -134,6 +149,58 @@ _DEFINITIONS: tuple[EventDefinition, ...] = (
                     EventCategory.PERSISTENCE, Severity.HIGH, SYSTEM, PROV_SCM,
                     "Equivalente en el canal System; revisar ImagePath sospechosos.",
                     "T1543.003 - Windows Service"),
+    EventDefinition(4698, "Tarea programada creada",
+                    EventCategory.PERSISTENCE, Severity.MEDIUM, SECURITY, PROV_SECURITY,
+                    "TaskContent contiene la definición completa (acción, usuario, "
+                    "desencadenador) de la tarea creada.", "T1053.005 - Scheduled Task"),
+    EventDefinition(4702, "Tarea programada actualizada",
+                    EventCategory.PERSISTENCE, Severity.LOW, SECURITY, PROV_SECURITY,
+                    "TaskContentNew contiene la definición completa (acción, usuario, "
+                    "desencadenador) tras el cambio.", "T1053.005 - Scheduled Task"),
+    # ---------------- Ejecución y privilegios (v1.2.2, §1.6) ----------------
+    EventDefinition(4688, "Proceso creado", EventCategory.EXECUTION,
+                    Severity.INFO, SECURITY, PROV_SECURITY,
+                    "NewProcessName, CommandLine y ParentProcessName del proceso creado.",
+                    "T1059 - Command and Scripting Interpreter"),
+    EventDefinition(4703, "Derecho de token ajustado", EventCategory.PRIVILEGE,
+                    Severity.INFO, SECURITY, PROV_SECURITY,
+                    "EnabledPrivilegeList: privilegios habilitados por un proceso "
+                    "(SeDebugPrivilege precede al acceso a LSASS)."),
+    EventDefinition(5805, "Fallo de autenticación de sesión de NETLOGON",
+                    EventCategory.AUTHENTICATION, Severity.HIGH, SYSTEM, PROV_NETLOGON,
+                    "Error del canal seguro de un equipo; junto a un 4742 anónimo es "
+                    "rastro de Zerologon (CVE-2020-1472).",
+                    "T1210 - Exploitation of Remote Services"),
+    # ---------------- Microsoft Defender ----------------
+    EventDefinition(1116, "Defender: malware detectado", EventCategory.MALWARE,
+                    Severity.HIGH, CH_DEFENDER, PROV_DEFENDER,
+                    "Threat Name, Severity Name, Path y usuario de la detección."),
+    EventDefinition(1117, "Defender: acción contra malware", EventCategory.MALWARE,
+                    Severity.HIGH, CH_DEFENDER, PROV_DEFENDER,
+                    "Acción aplicada (cuarentena, eliminación) y su resultado."),
+    # ---------------- Sysmon ----------------
+    EventDefinition(1, "Sysmon: proceso creado", EventCategory.EXECUTION,
+                    Severity.INFO, CH_SYSMON, PROV_SYSMON,
+                    "Image, CommandLine, ParentImage, User y hashes del proceso.",
+                    "T1059 - Command and Scripting Interpreter"),
+    EventDefinition(3, "Sysmon: conexión de red", EventCategory.EXECUTION,
+                    Severity.INFO, CH_SYSMON, PROV_SYSMON,
+                    "Image, DestinationIp y DestinationPort de la conexión."),
+    EventDefinition(10, "Sysmon: acceso a proceso", EventCategory.EXECUTION,
+                    Severity.LOW, CH_SYSMON, PROV_SYSMON,
+                    "SourceImage, TargetImage y GrantedAccess; sobre lsass.exe indica "
+                    "volcado de credenciales.", "T1003.001 - LSASS Memory"),
+    EventDefinition(11, "Sysmon: archivo creado", EventCategory.EXECUTION,
+                    Severity.INFO, CH_SYSMON, PROV_SYSMON, "Image y TargetFilename."),
+    EventDefinition(12, "Sysmon: clave del registro creada o eliminada",
+                    EventCategory.EXECUTION, Severity.INFO, CH_SYSMON, PROV_SYSMON,
+                    "EventType, TargetObject e Image."),
+    EventDefinition(13, "Sysmon: valor del registro establecido", EventCategory.EXECUTION,
+                    Severity.INFO, CH_SYSMON, PROV_SYSMON, "TargetObject, Details e Image."),
+    EventDefinition(17, "Sysmon: canalización con nombre creada", EventCategory.EXECUTION,
+                    Severity.INFO, CH_SYSMON, PROV_SYSMON, "PipeName e Image."),
+    EventDefinition(18, "Sysmon: conexión a canalización con nombre", EventCategory.EXECUTION,
+                    Severity.INFO, CH_SYSMON, PROV_SYSMON, "PipeName e Image."),
 )
 
 #: Eventos de Security que no forman parte del catálogo de detección (no cuentan como
@@ -141,9 +208,7 @@ _DEFINITIONS: tuple[EventDefinition, ...] = (
 #: estar citados en un hallazgo. Se describen en lenguaje natural en lugar de con el texto
 #: genérico "Evento N (proveedor)". Los eventos de Active Directory (4662, 4719, 4738,
 #: 4742, 4794, 5136) forman parte del catálogo principal.
-SUPPLEMENTARY_DESCRIPTIONS: dict[int, str] = {
-    4702: "Tarea programada actualizada",
-}
+SUPPLEMENTARY_DESCRIPTIONS: dict[int, str] = {}   # 4702 pasó al catálogo principal (§1.6)
 
 
 def supplementary_description(event_id: int, provider: str = "") -> str:
@@ -155,10 +220,18 @@ def supplementary_description(event_id: int, provider: str = "") -> str:
 
 #: Índice principal por Event ID.
 EVENT_CATALOG: dict[int, EventDefinition] = {d.event_id: d for d in _DEFINITIONS}
+if len(EVENT_CATALOG) != len(_DEFINITIONS):   # A′8: se comprueba también con python -O
+    _dups = sorted({d.event_id for d in _DEFINITIONS
+                    if sum(x.event_id == d.event_id for x in _DEFINITIONS) > 1})
+    raise ValueError(f"Event ID duplicado en el catálogo: {_dups}")
 
 #: Conjuntos útiles para filtros rápidos en el parser.
 AUTH_EVENTS = frozenset({4624, 4625, 4634, 4647, 4648, 4672})
-ACCOUNT_EVENTS = frozenset({4720, 4722, 4724, 4726, 4728, 4732, 4738, 4742, 4794})
+ACCOUNT_EVENTS = frozenset({4720, 4722, 4724, 4726, 4728, 4732, 4738, 4742, 4765, 4766,
+                            4794})
+#: Altas y bajas en grupos (4728/4729 global, 4732/4733 local, 4756/4757 universal): su
+#: TargetSid es el GRUPO y la cuenta es el miembro (MemberSid/MemberName).
+GROUP_MEMBERSHIP_EVENTS = frozenset({4728, 4729, 4732, 4733, 4756, 4757})
 DIRECTORY_EVENTS = frozenset({4662, 5136, 4742, 4794})
 ANTIFORENSIC_EVENTS = frozenset({1102, 104, 4719})
 SERVICE_EVENTS = frozenset({4697, 7045})

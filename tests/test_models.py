@@ -53,7 +53,7 @@ def test_event_roundtrip():
     (4738, {"TargetUserName": "jperez", "TargetDomainName": "CORP"},
      "CORP\\admin modificó la cuenta de usuario CORP\\jperez."),
     (4719, {"AuditPolicyChanges": "%%8448"},
-     "La política de auditoría del sistema fue modificada por CORP\\admin (cambios: %%8448)."),
+     "La política de auditoría del sistema fue modificada por CORP\\admin (cambios: éxito quitado)."),
     (4662, {"ObjectName": "%{19195a5b}", "OperationType": "Object Access"},
      "CORP\\admin realizó una operación sobre el objeto del directorio %{19195a5b} "
      "(operación: Object Access)."),

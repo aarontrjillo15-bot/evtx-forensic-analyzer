@@ -11,10 +11,14 @@ que el investigador debe revisar (p. ej. fuerza bruta, borrado de logs).
 
 from __future__ import annotations
 
+import ipaddress
+import ntpath
+import os
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum, IntEnum
-from functools import cached_property
+from functools import cached_property, lru_cache
 from typing import Any, Optional
 
 from .timeutils import from_iso, to_iso
@@ -46,6 +50,10 @@ class EventCategory(str, Enum):
     PERSISTENCE = "Persistencia / Servicios"
     LATERAL_MOVEMENT = "Movimiento lateral"
     ANOMALY = "Anomalías"
+    POLICY_CHANGE = "Cambio de política"
+    EXECUTION = "Ejecución de procesos"
+    MALWARE = "Malware detectado"
+    FILE_INTEGRITY = "Integridad del archivo"
     SYSTEM = "Sistema"
     OTHER = "Otros"
 
@@ -131,9 +139,62 @@ def _opt_int(value: Any) -> Optional[int]:
 
 
 # Nombres de campo de EventData usados para normalizar usuario, origen, etc.
-_USER_FIELDS = ("TargetUserName", "SubjectUserName", "AccountName", "param1")
+#: "User" (Sysmon) completa la cuenta en fuentes externas. "Detection User" (Defender) no:
+#: es el contexto de la detección, no una cuenta afectada (lote de cierre B2, 1.b).
+_USER_FIELDS = ("TargetUserName", "SubjectUserName", "AccountName", "User", "param1")
 _IP_FIELDS = ("IpAddress", "SourceAddress", "ClientAddress")
 _EMPTY_VALUES = {"", "-", "::1", "127.0.0.1", "0.0.0.0"}
+
+
+def real_ip(value: str) -> str:
+    """Dirección IP de origen real, normalizada; '' si no lo es (Bloque 2, 2.2).
+
+    Se descartan vacíos, «-», texto que no es una dirección, bucle local (::1, 127.0.0.0/8)
+    y la dirección no especificada (0.0.0.0, ::). ``::ffff:a.b.c.d`` se lee como IPv4.
+    """
+    text = (value or "").strip().strip("[]")
+    if text in _EMPTY_VALUES:
+        return ""
+    try:
+        addr = ipaddress.ip_address(text.split("%", 1)[0])
+    except ValueError:
+        return ""
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    if addr.is_loopback or addr.is_unspecified:
+        return ""
+    return str(addr)
+
+
+#: Ruta de estilo Windows: letra de unidad o UNC, anclado al inicio (A″1). Una ruta POSIX
+#: que contenga una barra invertida en un nombre sigue siendo POSIX.
+_WIN_PATH = re.compile(r"^([A-Za-z]:[\\/]|\\\\)")
+
+
+@lru_cache(maxsize=4096)
+def evidence_key(path: str) -> str:
+    """Clave única de archivo de evidencia (A′2).
+
+    El mismo archivo puede llegar como ``C:\\x\\a.evtx`` o ``c:/x/a.evtx`` según quién
+    construya la ruta. Las rutas de estilo Windows (letra de unidad, UNC o barra invertida)
+    se comparan sin distinguir mayúsculas y con ``/`` como separador; las POSIX, con
+    ``os.path.realpath`` + ``normcase``. La usan ``EvtxEvent.source_file``, las claves de
+    ``ParseStats`` en el motor y la comparación con ``EvidenceItem.source_path``.
+
+    La clave solo sirve para COMPARAR: ``EvtxEvent.source_file`` guarda la ruta real tal
+    como se abrió (A″1), que es la que se muestra con sus mayúsculas.
+    """
+    path = str(path or "")
+    if not path:
+        return ""
+    if _WIN_PATH.search(path) or os.name == "nt":
+        return ntpath.normpath(path).replace("\\", "/").lower()
+    return os.path.normcase(os.path.realpath(path))
+
+
+def display_name(path: str) -> str:
+    """Nombre base de una ruta Windows o POSIX (para mostrar; nunca como clave)."""
+    return re.split(r"[\\/]", path or "")[-1]
 
 
 @dataclass
@@ -149,7 +210,8 @@ class EvtxEvent:
         computer: nombre del equipo que generó el evento.
         level: nivel de Windows (0=LogAlways, 1=Crítico, 2=Error, 3=Advertencia, 4=Info).
         data: pares nombre/valor de EventData/UserData.
-        source_file: archivo .evtx de procedencia (trazabilidad).
+        source_file: ruta del .evtx de procedencia; es la clave de archivo (dos evidencias
+            homónimas de equipos distintos no colisionan). ``source_name`` la muestra.
         raw_xml: XML original, opcional (anexos del informe).
         process_id / thread_id: System/Execution del proceso que registró el evento.
         user_sid: System/Security/@UserID (cuando el proveedor lo registra).
@@ -177,6 +239,16 @@ class EvtxEvent:
     version: int = 0
 
     # --- campos derivados -------------------------------------------------
+    @property
+    def source_name(self) -> str:
+        """Nombre base del archivo de origen, solo para mostrar (``source_file`` es la clave)."""
+        return display_name(self.source_file)
+
+    @property
+    def task_content(self) -> str:
+        """XML de la tarea programada (4698: TaskContent; 4702: TaskContentNew), o ""."""
+        return self.get_field("TaskContentNew") or self.get_field("TaskContent")
+
     def get_field(self, name: str, default: str = "") -> str:
         value = self.data.get(name)
         return default if value is None else str(value)
@@ -251,6 +323,8 @@ class EvtxEvent:
 
     @property
     def source_ip(self) -> str:
+        # Valor registrado (sin vacíos ni bucle local): los textos de los hallazgos lo citan
+        # tal cual; el recuento de IPs del informe lo filtra con real_ip (identities).
         for name in _IP_FIELDS:
             value = self.get_field(name)
             if value and value not in _EMPTY_VALUES:
@@ -348,6 +422,9 @@ class Finding:
     mitre_attack: str = ""          # p. ej. "T1110 - Brute Force"
     recommendation: str = ""
     extra: dict[str, Any] = field(default_factory=dict)
+    #: Valores reales de los registros que dispararon la regla (§1.7), p. ej.
+    #: {"LogonType": "9", "LogonProcessName": "seclogo"}. Nunca la condición de la regla.
+    evidence_fields: dict[str, str] = field(default_factory=dict)
 
     @property
     def event_count(self) -> int:
@@ -370,4 +447,10 @@ class Finding:
             "mitre_attack": self.mitre_attack,
             "recommendation": self.recommendation,
             "extra": dict(self.extra),
+            # A′9: extra["sources"] guarda la clave normalizada (evidence_key) para casar
+            # eventos sin ambigüedad; para mostrar se usa solo el nombre base.
+            # A″1: nombres de los eventos de soporte (con sus mayúsculas), fijados al crear
+            # el hallazgo; las claves de extra["sources"] van en minúsculas en Windows.
+            "source_names": list(self.extra.get("source_names", ())),
+            "evidence_fields": dict(self.evidence_fields),
         }
