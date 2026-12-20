@@ -49,7 +49,9 @@ def test_helpers():
     assert parse_date("") is None
     with pytest.raises(ValueError):
         parse_date("28/11/2026")
-    assert human_size(2166784) == "2.1 MB" and fmt_int(3862) == "3.862"
+    # Convención española en las dos: coma decimal en el tamaño, punto de millar
+    # en la cantidad. Antes el panel escribía «2.1 MB» junto a «3.862 registros».
+    assert human_size(2166784) == "2,1 MB" and fmt_int(3862) == "3.862"
     assert human_duration(3600 * 5 + 120) == "5 h 2 min"
     assert human_duration(86400 * 400).endswith("años")
 

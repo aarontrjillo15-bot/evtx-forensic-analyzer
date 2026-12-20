@@ -52,7 +52,6 @@ class PropositionRule:
 PROPOSITION_RULES: tuple[PropositionRule, ...] = (
     # ¿Creación, habilitación o modificación de cuentas, o alta en grupos privilegiados?
     PropositionRule("AC-004", "accounts"),
-    PropositionRule("AD-004", "accounts"),     # Zerologon: restablece la cuenta del equipo
     PropositionRule("AC-001", "accounts"),
     PropositionRule("AC-002", "accounts"),
     PropositionRule("AC-003", "accounts"),
@@ -72,6 +71,10 @@ PROPOSITION_RULES: tuple[PropositionRule, ...] = (
     PropositionRule("LM-002", "access", Severity.MEDIUM),
     PropositionRule("LM-003", "access", Severity.MEDIUM),
     PropositionRule("AD-003", "access", variant="dcsync"),  # robo de credenciales del dominio
+    # Zerologon restablece la contraseña de la cuenta del controlador abusando del protocolo
+    # Netlogon: es una toma de control del dominio, no administración de cuentas. Quien lea la
+    # proposición sobre cuentas no debe enterarse allí de esto (mismo criterio que DCSync).
+    PropositionRule("AD-004", "access"),
     # ¿Se borraron o manipularon los registros?
     PropositionRule("AF-001", "tampering"),
     PropositionRule("AD-002", "tampering"),
@@ -134,5 +137,9 @@ _SENTENCE_BREAK = re.compile(r"\.\s+([a-záéíóúñ])")
 
 
 def justification_ok(text: str) -> bool:
-    """La justificación empieza en mayúscula y ninguna frase empieza en minúscula (3.5)."""
-    return bool(text) and text[0].isupper() and not _SENTENCE_BREAK.search(text)
+    """Ninguna frase de la justificación empieza en minúscula (3.5).
+
+    La primera frase puede empezar por algo que no es una letra —una cifra («8 eventos
+    4719 constan…»), una comilla o «¿»—; lo que se rechaza es que empiece en minúscula.
+    """
+    return bool(text) and not text[0].islower() and not _SENTENCE_BREAK.search(text)

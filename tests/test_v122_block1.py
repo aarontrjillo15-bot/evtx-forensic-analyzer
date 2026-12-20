@@ -203,7 +203,10 @@ def test_record_count_mismatch_is_a_diagnostic_not_a_finding():
     result = ForensicAnalyzer().analyze_events(evs, parse_stats=[stats])
     assert not [f for f in result.findings if f.rule_id == "AF-002"]
     [w] = [w for w in result.warnings if w.code == RECORD_COUNT_MISMATCH]
-    assert w.details == {"file": "Security.evtx", "path": "/evidencia/security.evtx",
+    # El diagnóstico cita la ruta real del archivo, no la clave de comparación: la clave
+    # depende del sistema (en Windows va en minúsculas) y el diagnóstico se lee en el
+    # informe. Así la aserción vale igual en Windows y en Linux.
+    assert w.details == {"file": "Security.evtx", "path": "/evidencia/Security.evtx",
                          "records_seen": 40, "in_timeline": 11}
 
     stats = ParseStats(file_path="/evidencia/Security.evtx", records_seen=11)

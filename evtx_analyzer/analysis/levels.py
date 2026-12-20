@@ -33,6 +33,10 @@ class ScopeLevel:
     computers: tuple[str, ...] = ()  # solo en dominios: equipos miembros
 
 
+#: Fila del desglose por equipo para los hallazgos cuyos eventos no registran el equipo.
+UNRECORDED_COMPUTER = "Equipo no registrado en los eventos"
+
+
 def finding_computers(f: Finding) -> list[str]:
     """Equipos a los que se refiere un hallazgo (``extra["computers"]`` de make_finding)."""
     return [c for c in (f.extra.get("computers") or [f.extra.get("computer", "")]) if c]
@@ -69,6 +73,12 @@ def compromise_levels(findings: Sequence[Finding], events: Iterable[EvtxEvent],
                 level.name.lower())
 
     computer_rows = [ScopeLevel("equipo", names[k], *_top(fs)) for k, fs in by_computer.items()]
+    # Todo hallazgo tiene que figurar en alguna fila: si sus eventos no registran el equipo
+    # (campo Computer vacío), va en una fila propia, para que las filas sumen el total y no
+    # se pierda un hecho del desglose.
+    orphans = [f for f in findings if not finding_computers(f)]
+    if orphans:
+        computer_rows.append(ScopeLevel("equipo", UNRECORDED_COMPUTER, *_top(orphans)))
     domain_rows = []
     for g in domain_groups(events):
         fs = {id(f): f for c in g["computers"] for f in by_computer.get(c.lower(), [])}

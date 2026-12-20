@@ -33,7 +33,8 @@ UNIQUE_USERS_DEFINITION = (
     "excluyen las cuentas de equipo (HOST$), SYSTEM, LOCAL SERVICE y NETWORK SERVICE "
     "(S-1-5-18/19/20), el SID nulo (S-1-0-0), ANONYMOUS LOGON, las cuentas virtuales y de "
     "servicio de los pseudodominios NT AUTHORITY, NT SERVICE, IIS APPPOOL, NT VIRTUAL "
-    "MACHINE, Window Manager y Font Driver Host, los nombres no utilizables "
+    "MACHINE, Window Manager y Font Driver Host (y las cuentas DWM-n y UMFD-n, cuyo "
+    "pseudodominio aparece traducido según el idioma del equipo), los nombres no utilizables "
     "(vacíos, «-» o solo «$»), los eventos sin actor registrado y los nombres probados en "
     "4625 contra usuarios inexistentes (0xC0000064).")
 
@@ -48,6 +49,12 @@ SOURCE_IPS_DEFINITION = (
 SERVICE_PSEUDO_DOMAINS = frozenset({"nt authority", "nt service", "iis apppool",
                                     "nt virtual machine", "window manager",
                                     "font driver host"})
+#: Cuentas virtuales que Windows nombra siempre igual aunque el seudodominio esté
+#: traducido («Administrador de ventanas\\DWM-1» en español): el nombre de la cuenta no se
+#: traduce, el del grupo sí. Hace falta porque estas cuentas llegan por el campo ``User``
+#: de Sysmon, sin SID; cuando el evento trae el SID, ``learnable_sid`` ya descarta sus
+#: familias (S-1-5-80/82/83/90/96) y no hace falta mirar el nombre.
+_VIRTUAL_ACCOUNT_RE = re.compile(r"^(?:DWM|UMFD)-\d+$", re.IGNORECASE)
 
 _UNKNOWN_USER_STATUS = "0xc0000064"
 #: Campos de cuenta sin SID asociado en fuentes externas o eventos sin par Target*.
@@ -66,6 +73,8 @@ def _excluded_name(name: str) -> bool:
         return True
     if "\\" in name and name.split("\\")[0].strip().lower() in SERVICE_PSEUDO_DOMAINS:
         return True                             # cuenta virtual de servicio (0.5.a)
+    if _VIRTUAL_ACCOUNT_RE.match(name.split("\\")[-1].strip()):
+        return True                             # DWM-1, UMFD-0: seudodominio traducido
     return is_machine_account(name) or is_system_account(name)
 
 

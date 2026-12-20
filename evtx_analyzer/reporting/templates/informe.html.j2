@@ -158,7 +158,7 @@
 {% set ex = executive %}
 <section class="sec" id="sec-1">
   <h2>1. {{ meta.sections[0].title }}</h2>
-  <div class="verdict"><b>Nivel de compromiso técnico: {{ sev(ex.risk_level, ex.risk_label | upper) }}.</b> {{ ex.risk_verdict.split(": ", 1)[-1] }}</div>
+  <div class="verdict"><b>Nivel de compromiso técnico: {{ sev(ex.risk_level, ex.risk_label | upper) }}.</b> {{ ex.risk_text }}</div>
   <h3>Cronología esencial de los hechos</h3>
   <p class="muted">Hechos relevantes en orden cronológico estricto, traducidos a lenguaje natural, con la cuenta que los ejecutó y los EventRecordID que los respaldan. Hora UTC y hora local ({{ j.utc_label }}).</p>
   <div class="table-wrap"><table>
@@ -226,13 +226,13 @@
   <div class="table-wrap"><table class="kv">
     <tr><th>Identificador</th><td><b>{{ ev.evidence_id }}</b> · {{ ev.file_name }}</td></tr>
     <tr><th>Ubicación</th><td class="mono">{{ ev.source_path }}</td></tr>
-    <tr><th>Tamaño</th><td>{{ ev.size }} ({{ "{:,}".format(ev.size_bytes).replace(",", ".") }} bytes)</td></tr>
+    <tr><th>Tamaño</th><td>{{ ev.size }} ({{ ev.size_bytes_text }} bytes)</td></tr>
     <tr><th>Formato</th><td>EVTX {{ ev.evtx_version }} · cabecera {% if ev.header_checksum_valid %}<span class="ok">íntegra</span>{% else %}<span class="bad">CRC inválido</span>{% endif %}{% if ev.dirty %} · <span class="warn">cierre no limpio (dirty)</span>{% endif %}</td></tr>
     <tr><th>Registro en la herramienta</th><td>{{ ev.registered_at }}, por {{ ev.registered_by }}</td></tr>
     <tr><th>Estación de análisis</th><td>{{ ev.acquisition_host }} ({{ ev.acquisition_os }})</td></tr>
     <tr><th>Equipo de origen</th><td>{{ ev.source_computer }}</td></tr>
     <tr><th>Sistema operativo</th><td>{{ ev.source_os }}</td></tr>
-    <tr><th>Canales / registros</th><td>{{ ev.channels }} · {{ "{:,}".format(ev.total_records).replace(",", ".") }} registros</td></tr>
+    <tr><th>Canales / registros</th><td>{{ ev.channels }} · {{ ev.records_text }}</td></tr>
   </table></div>
   {% endfor %}
   <h3>5.2 Obtención de las fuentes</h3>
@@ -285,7 +285,7 @@
   <h3>6.4 Parámetros de detección</h3>
   <div class="table-wrap"><table>
     <thead><tr><th>Parámetro</th><th>Valor</th></tr></thead>
-    <tbody>{% for k, v in m.detection_config.items() %}<tr><td class="mono">{{ k }}</td><td>{{ v if v is not sequence or v is string else v | join(", ") }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for p in m.detection_config_rows %}<tr><td class="mono">{{ p.name }}</td><td>{{ p.value }}</td></tr>{% endfor %}</tbody>
   </table></div>
   <h3>6.5 Referencias normativas</h3>
   <ul>{% for r in m.references %}<li>{{ r }}</li>{% endfor %}</ul>
@@ -308,11 +308,11 @@
 
   {% set a = an.authentication %}
   <h3>7.2 Autenticación y cuentas</h3>
-  <p>Inicios de sesión exitosos (4624): <b>{{ a.successful }}</b> · fallidos (4625): <b>{{ a.failed }}</b> ({{ a.failure_ratio }} %) ·
+  <p>Inicios de sesión exitosos (4624): <b>{{ a.successful }}</b> · fallidos (4625): <b>{{ a.failed }}</b> ({{ a.failure_ratio_text }}) ·
      sesiones reconstruidas: <b>{{ a.sessions_total }}</b> ({{ a.sessions_remote }} remotas, {{ a.sessions_privileged }} con privilegios especiales).</p>
   <div class="table-wrap"><table>
-    <thead><tr><th class="num">Tipo</th><th>Descripción</th><th class="num">Eventos</th><th class="num">%</th></tr></thead>
-    <tbody>{% for t in a.logon_types %}<tr><td class="num">{{ t.type }}</td><td>{{ t.description }}</td><td class="num">{{ t.count }}</td><td class="num">{{ t.pct }}</td></tr>
+    <thead><tr><th class="num">Tipo</th><th>Descripción</th><th class="num">Eventos</th><th class="num">Proporción</th></tr></thead>
+    <tbody>{% for t in a.logon_types %}<tr><td class="num">{{ t.type }}</td><td>{{ t.description }}</td><td class="num">{{ t.count }}</td><td class="num">{{ t.pct_text }}</td></tr>
     {% else %}<tr><td colspan="4" class="muted">Sin eventos 4624/4625.</td></tr>{% endfor %}</tbody>
   </table></div>
   {% if a.failure_reasons or a.failed_by_user or a.failed_by_ip %}
@@ -341,7 +341,7 @@
   </table></div>
 
   <h3>7.4 Matriz de hallazgos y correlación MITRE ATT&amp;CK</h3>
-  <p class="muted">{{ an.findings | length }} hallazgo(s) · técnicas: {{ an.techniques_text }}.</p>
+  <p class="muted">{{ an.findings_count_text }} · técnicas: {{ an.techniques_text }}.</p>
   <div class="table-wrap"><table>
     <thead><tr><th>Ref.</th><th>Hallazgo y significado</th><th>Técnica MITRE ATT&amp;CK</th><th>Ejecutado por</th><th>Severidad</th><th>Respaldo</th><th>Periodo (UTC)</th></tr></thead>
     <tbody>{% for f in an.findings %}<tr>
@@ -370,7 +370,7 @@
       <dt>Periodo (UTC)</dt><dd>{{ f.first_seen }} a {{ f.last_seen }}</dd>
       <dt>Periodo (hora local)</dt><dd>{{ f.first_local }} a {{ f.last_local }}</dd>
       <dt>Registros de respaldo</dt><dd>{{ f.event_count }} · Event ID {{ f.event_ids }} · EventRecordID {{ f.record_ids_text }}</dd>
-      <dt>Archivo(s)</dt><dd>{{ f.sources }}</dd>
+      <dt>Archivos</dt><dd>{{ f.sources }}</dd>
       <dt>Cuentas</dt><dd>{{ f.users }}</dd>
       <dt>IPs de origen</dt><dd>{{ f.ips }}</dd>
       <dt>Reproducción</dt><dd>{{ f.reproduce }}</dd>
@@ -385,12 +385,19 @@
   {% set af = an.antiforensics %}
   <h3>7.6 Evaluación antiforense e integridad de los registros</h3>
   <p><b>Resultado:</b> {{ af.verdict }}</p>
+  {# La sección responde a cuatro preguntas distintas y cada una tiene su tabla: sin rótulo,
+     el lector no sabe cuál contesta a qué, sobre todo en los dos apartados que hablan de
+     periodos sin registros. #}
+  <h4>7.6.1 Eventos de manipulación del registro</h4>
   <div class="table-wrap"><table>
     <thead><tr><th>Fecha (UTC)</th><th class="num">ID</th><th>Significado</th><th>Cuenta</th><th>Archivo</th><th class="num">Record</th></tr></thead>
-    <tbody>{% for e in af.tampering_events %}<tr><td class="nowrap">{{ e.timestamp }}</td><td class="num">{{ e.event_id }}</td><td>{{ e.meaning }}</td><td>{{ e.user or "—" }}</td><td>{{ e.source_file }}</td><td class="num">{{ e.record_id }}</td></tr>
+    <tbody>{% for e in af.tampering_events %}<tr><td class="nowrap">{{ e.timestamp }}</td><td class="num">{{ e.event_id }}</td><td>{{ e.meaning }}</td><td>{{ e.user or e.user_note or "—" }}</td><td>{{ e.source_file }}</td><td class="num">{{ e.record_id }}</td></tr>
     {% else %}<tr><td colspan="6" class="muted">No constan eventos de borrado (1102, 104) ni de modificación de la política de auditoría (4719).</td></tr>{% endfor %}</tbody>
   </table></div>
+  <p class="small">Detenciones del servicio de registro (1100): {{ af.service_stops }}, normalmente asociadas a apagados del equipo.</p>
+  <h4>7.6.2 Continuidad de la numeración (EventRecordID)</h4>
   {% for g in af.record_gaps %}<p class="bad">{{ g.title }}: {{ g.detail }}</p>{% else %}<p>La numeración de EventRecordID es continua en todas las evidencias.</p>{% endfor %}
+  <h4>7.6.3 Periodos sin actividad dentro de un archivo</h4>
   {% if af.silence_gaps %}
   <div class="table-wrap"><table>
     <thead><tr><th>Periodo sin actividad: desde</th><th>Hasta</th><th class="num">Duración</th></tr></thead>
@@ -398,8 +405,8 @@
   </table></div>
   {% else %}<p id="silence-empty">{{ af.silence_empty }}</p>
   {% endif %}
+  <h4>7.6.4 Cobertura temporal de la evidencia</h4>
   <p id="coverage">{{ af.coverage }}</p>
-  <p class="small">Detenciones del servicio de registro (1100): {{ af.service_stops }}, normalmente asociadas a apagados del equipo.</p>
 </section>
 
 {# ---------------------------------------------------------------- 8 #}
@@ -411,7 +418,7 @@
     <thead><tr><th>Fecha y hora UTC</th><th>Hora local</th><th class="num">ID</th><th>Severidad</th><th>Equipo / cuenta</th><th>Interpretación</th><th class="num">EventRecordID</th><th>Hallazgo</th></tr></thead>
     <tbody>{% for e in timeline.events %}<tr>
       <td class="nowrap mono">{{ e.timestamp[:19] }}</td><td class="nowrap mono">{{ e.local[:19] }}</td><td class="num">{{ e.event_id }}</td><td>{{ sev(e.severity, e.severity_label) }}</td>
-      <td>{{ e.computer }}<br><span class="small">{{ e.user or "—" }}</span></td><td>{{ e.summary }}</td><td class="num">{{ e.record_id }}<br><span class="small">{{ e.source_file }}</span></td><td class="mono">{{ e.findings or "—" }}</td></tr>
+      <td>{{ e.computer }}<br><span class="small">{{ e.user or e.user_note or "—" }}</span></td><td>{{ e.summary }}</td><td class="num">{{ e.record_id }}<br><span class="small">{{ e.source_file }}</span></td><td class="mono">{{ e.findings or "—" }}</td></tr>
     {% else %}<tr><td colspan="8" class="muted">No hay eventos con esa severidad.</td></tr>{% endfor %}</tbody>
   </table></div>
 </section>

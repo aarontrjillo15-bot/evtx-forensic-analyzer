@@ -72,6 +72,19 @@ HASH_ACTIONS = {
 LEGACY_ACTIONS = {"HASH_POST_ANALYSIS": "HASH_POST_ANALISIS"}
 
 
+def display_action(action: str) -> str:
+    """Nombre de la acción para mostrar, con los nombres antiguos traducidos.
+
+    Es **solo para la vista**. El valor guardado no se toca al cargar: ``action`` entra en el
+    SHA-256 de la entrada (``compute_hash``), así que reescribirlo haría que
+    ``is_consistent()`` diera por manipulada toda la bitácora de los casos antiguos. El fichero
+    del caso conserva el nombre con el que se escribió; lo que se unifica es lo que lee una
+    persona, para que la tabla de custodia no mezcle ``HASH_PRE_ANALISIS`` con
+    ``HASH_POST_ANALYSIS`` en filas contiguas.
+    """
+    return LEGACY_ACTIONS.get(action, action)
+
+
 @dataclass(frozen=True)
 class CustodyEntry:
     """Entrada de la bitácora de cadena de custodia (inmutable)."""

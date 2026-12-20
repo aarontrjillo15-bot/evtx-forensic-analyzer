@@ -20,7 +20,7 @@ import re
 from typing import TYPE_CHECKING, Callable, Optional
 
 from .audit_policy import parse_4719
-from .message_codes import translate_message_codes
+from .message_codes import UNRESOLVED_GUID, translate_message_codes
 from .event_catalog import supplementary_description
 from .models import Severity, describe_failure_code
 
@@ -117,11 +117,20 @@ def suspicious_service_hit(path: str) -> tuple[str, str]:
 
 
 def member_account(ev: "EvtxEvent") -> str:
-    """Cuenta añadida a un grupo (4728/4732): CN del DN o, si falta, el SID."""
+    """Cuenta añadida a un grupo (4728/4732), en la forma ``DOMINIO\\cuenta``.
+
+    El miembro llega como nombre distinguido (``CN=eve,DC=corp,DC=local``), que trae el
+    dominio en sus componentes ``DC=``: se usa la primera etiqueta, que es el nombre
+    NetBIOS habitual, para que la cuenta se escriba igual aquí y en el resto del informe.
+    Sin DN se devuelve el SID, que al menos identifica la cuenta sin ambigüedad.
+    """
     dn = ev.get_field("MemberName")
     if dn and dn != "-":
         m = re.match(r"CN=([^,]+)", dn, re.IGNORECASE)
-        return m.group(1) if m else dn
+        if not m:
+            return dn
+        dominio = re.search(r"DC=([^,]+)", dn, re.IGNORECASE)
+        return f"{dominio.group(1).upper()}\\{m.group(1)}" if dominio else m.group(1)
     return ev.get_field("MemberSid")
 
 
@@ -192,7 +201,9 @@ def _i4648(ev):
 
 
 def _i4672(ev):
-    privs = " ".join(ev.get_field("PrivilegeList").split())
+    # Red: si el canal exporta los privilegios como %%NNNN, se traducen; con los nombres
+    # SeXxxPrivilege habituales la llamada no cambia nada.
+    privs = translate_message_codes(" ".join(ev.get_field("PrivilegeList").split()))
     return f"Sesión de {_actor(ev)} recibió privilegios especiales: {privs or 'no detallados'}."
 
 
@@ -250,9 +261,19 @@ def _i4719(ev):
 
 
 def _i4662(ev):
-    obj = _field(ev, "ObjectName")
+    # ObjectName de un 4662 trae el GUID de esquema en la forma «%{GUID}»: sin traducir, la
+    # línea de tiempo imprimía «%{c6faf700-bfe4-452a-a766-424f84c29583}». Se usa
+    # translate_message_codes y no translate_schema_guids a propósito: un «{GUID}» sin «%» es
+    # un ObjectGUID que sirve para correlacionar y debe llegar literal. Un DN pasa intacto.
+    obj = translate_message_codes(_field(ev, "ObjectName"))
     op = _field(ev, "OperationType")
-    what = f" {obj}" if obj else ""
+    if obj.startswith(UNRESOLVED_GUID):
+        # La frase espera un nombre: con un GUID sin catalogar se redacta como tal, en vez de
+        # encajar «GUID no resuelto (…)» donde debería ir el nombre del objeto.
+        guid = obj[len(UNRESOLVED_GUID):].strip().strip("()")
+        what = f" con GUID {guid} (no catalogado)"
+    else:
+        what = f" {obj}" if obj else ""
     how = f" (operación: {op})" if op else ""
     return f"{_actor(ev)} realizó una operación sobre el objeto del directorio{what}{how}."
 
@@ -282,7 +303,7 @@ def _i4688(ev):
 
 
 def _i4703(ev):
-    privs = _field(ev, "EnabledPrivilegeList")
+    privs = translate_message_codes(_field(ev, "EnabledPrivilegeList"))
     return (f"{_actor(ev)} ajustó los derechos del token"
             + (f" (habilitados: {privs})" if privs else "") + ".")
 

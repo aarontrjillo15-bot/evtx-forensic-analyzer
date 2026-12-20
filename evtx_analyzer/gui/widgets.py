@@ -12,6 +12,7 @@ import customtkinter as ctk
 
 from .. import assets
 from ..core.models import Severity
+from ..core.text import fmt_int
 from . import theme as T
 
 def emblem_image(height: int, on_accent: bool = False) -> Optional[ctk.CTkImage]:
@@ -353,7 +354,7 @@ class HBarChart(_CanvasChart):
             if bw > 0:
                 self.create_rectangle(x0, cy - bar_h / 2, x0 + max(bw, 3), cy + bar_h / 2,
                                       fill=T.c(color), outline="")
-            self.create_text(w - 4, cy, text=f"{value:,}".replace(",", "."), anchor="e",
+            self.create_text(w - 4, cy, text=fmt_int(value), anchor="e",
                              fill=T.c(T.TEXT), font=self._font(10, "bold"))
 
 
@@ -395,7 +396,7 @@ class DonutChart(_CanvasChart):
                     self.create_arc(*box, start=start, extent=extent, style="arc",
                                     outline=T.c(color), width=thickness)
                 start += extent
-        self.create_text(w / 2, h / 2 - 8, text=f"{total:,}".replace(",", "."), fill=T.c(T.TEXT),
+        self.create_text(w / 2, h / 2 - 8, text=fmt_int(total), fill=T.c(T.TEXT),
                          font=self._font(18, "bold"))
         self.create_text(w / 2, h / 2 + 14, text=self.center_label, fill=T.c(T.TEXT_MUTED),
                          font=self._font(10))
@@ -429,7 +430,7 @@ class ColumnChart(_CanvasChart):
         for y in (0.5, 1.0):
             yy = base - (base - 10) * y
             self.create_line(0, yy, w, yy, fill=T.c(T.DIVIDER), dash=(2, 4))
-        self.create_text(2, 10, text=f"{maxv:,}".replace(",", "."), anchor="nw",
+        self.create_text(2, 10, text=fmt_int(maxv), anchor="nw",
                          fill=T.c(T.TEXT_FAINT), font=self._font(9))
         step = max(1, math.ceil(n / 8))
         for i, (label, value) in enumerate(self.items):

@@ -68,7 +68,8 @@ from ..core.message_codes import (schema_guid_name, translate_message_codes,
 from ..core.task_xml import parse_task_content, task_changes
 from ..core.models import (EventCategory, EvtxEvent, Finding, LogonType, Severity,
                            display_name, evidence_key)
-from ..core.text import capitalize_first, lista_legible, plural, plural_word
+from ..core.text import (capitalize_first, fmt_dec, fmt_int, fmt_pct, lista_legible, plural,
+                        plural_word)
 from .contamination import GAP_INVARIANT_BROKEN, RECORD_COUNT_MISMATCH, AnalysisWarning
 from .record_gaps import GAP_ANNEX_REFERENCE, GapInvariantError, record_id_gaps
 from .sid_resolver import SidResolver
@@ -125,6 +126,7 @@ class DetectionConfig:
     finding_dedup_window: timedelta = timedelta(minutes=5)
 
     def to_dict(self) -> dict:
+        """Valores para el JSON del informe: estables y fáciles de leer con una máquina."""
         def fmt(v):
             if isinstance(v, timedelta):
                 return f"{int(v.total_seconds() // 60)} min"
@@ -132,6 +134,40 @@ class DetectionConfig:
                 return sorted(v)
             return v
         return {k: fmt(v) for k, v in self.__dict__.items()}
+
+    def display_rows(self) -> list[tuple[str, str]]:
+        """``(parámetro, valor)`` para la tabla 6.4, que lee una persona.
+
+        El nombre del parámetro se conserva —quien quiera reproducir el análisis lo
+        necesita—, pero el valor se escribe en castellano: «lunes a viernes» en vez de
+        ``[0, 1, 2, 3, 4]`` y «3 días» en vez de «4320 min».
+        """
+        dias = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+
+        def fmt(clave: str, v) -> str:
+            if clave == "business_days":
+                orden = sorted(v)
+                if orden == list(range(orden[0], orden[-1] + 1)) and len(orden) > 1:
+                    return f"{dias[orden[0]]} a {dias[orden[-1]]}"
+                return lista_legible([dias[d] for d in orden], vacio="ninguno")
+            if clave == "business_hours":
+                return f"{v[0]:02d}:00–{v[1]:02d}:00 (hora local del registro)"
+            if clave == "utc_offset_hours":
+                return f"UTC{v:+d}"
+            if clave == "task_period_tolerance":
+                return f"±{fmt_pct(v * 100, 0)}"      # 0,05 se lee mejor como ±5 %
+            if clave == "lsass_required_access":
+                return f"0x{v:04X}"            # es una máscara de bits, no una cantidad
+            if isinstance(v, timedelta):
+                horas = v.total_seconds() / 3600
+                if horas >= 24 and horas % 24 == 0:
+                    return plural(int(horas // 24), "día")
+                return _fmt(v)
+            if isinstance(v, (frozenset, set, tuple, list)):
+                return lista_legible(sorted(map(str, v)), vacio="ninguno")
+            return str(v)
+
+        return [(k, fmt(k, v)) for k, v in self.__dict__.items()]
 
 
 @dataclass
@@ -225,8 +261,9 @@ def clip_value(value: str, limit: int = EVIDENCE_VALUE_MAX) -> str:
             "completo en el JSON)")
 
 
-def fmt_thousands(n: int) -> str:
-    return f"{n:,}".replace(",", ".")
+#: Alias histórico del formateador de cantidades (``core.text.fmt_int``), que es el que
+#: comparten el motor, el informe y la interfaz.
+fmt_thousands = fmt_int
 
 
 #: Campos cuyo valor crudo es un identificador con su propia tabla (P0.1: ningún «{GUID}»
@@ -294,7 +331,7 @@ def _when(first, last) -> str:
 
 def _fmt(td: timedelta) -> str:
     minutes = int(td.total_seconds() // 60)
-    return f"{minutes} min" if minutes < 120 else f"{minutes / 60:.1f} h"
+    return f"{minutes} min" if minutes < 120 else f"{fmt_dec(minutes / 60)} h"
 
 
 # ---------------------------------------------------------------------------
@@ -653,14 +690,19 @@ class LogGapDetector(Detector):
         for source in sorted(per_file):
             seen = ctx.records_seen.get(source)
             if seen is not None and seen != per_file[source]:
-                name = next(e.source_name for e in ctx.timeline
-                            if evidence_key(e.source_file) == source)
+                # A″1: el diagnóstico se lee en el informe, así que cita la ruta real tal
+                # como se abrió el archivo, no la clave de comparación de evidence_key()
+                # (que en Windows va en minúsculas y nunca debe mostrarse).
+                origin = next(e for e in ctx.timeline
+                              if evidence_key(e.source_file) == source)
+                name = origin.source_name
                 ctx.diagnostics.append(AnalysisWarning(
                     RECORD_COUNT_MISMATCH, "Recuento de registros no coincide",
-                    f"{name}: el lector contó {seen} registros, pero la línea de tiempo "
-                    f"contiene {per_file[source]}. No se evalúan saltos de EventRecordID en "
-                    "este archivo porque la secuencia observada no es completa.",
-                    {"file": name, "path": source, "records_seen": seen,
+                    f"{name}: el lector contó "
+                    f"{plural(seen, 'registro', 'registros', fmt_int(seen))}, pero la línea de "
+                    f"tiempo contiene {fmt_int(per_file[source])}. No se evalúan saltos de "
+                    "EventRecordID en este archivo porque la secuencia observada no es completa.",
+                    {"file": name, "path": origin.source_file, "records_seen": seen,
                      "in_timeline": per_file[source]}))
                 continue
             for key in sorted(k for k in sequences if k[0] == source):
@@ -732,12 +774,16 @@ class LogGapDetector(Detector):
         text = lista_legible(shown, limit, cosa="tramo")    # 2.5
         if len(shown) > limit:
             text += f" (lista completa en el {GAP_ANNEX_REFERENCE})"
+        # Bloque 5: las CANTIDADES llevan separador de miles; «first-last» es un tramo de
+        # identificadores y se escribe tal cual (1-200009, no 1-200.009).
         desc = (f"Secuencia de EventRecordID de '{channel}' en '{computer or 'n/d'}' "
                 f"({name}): {report.first}-{report.last}, "
-                f"{plural(report.unique, 'identificador')} "
-                f"{plural_word(report.unique, 'presente', 'presentes')} de {report.span}; "
-                f"{plural_word(report.missing, 'falta', 'faltan')} {report.missing} en "
-                f"{plural(len(report.ranges), 'tramo')}: {text}.")
+                f"{plural(report.unique, 'identificador', number=fmt_int(report.unique))} "
+                f"{plural_word(report.unique, 'presente', 'presentes')} de "
+                f"{fmt_int(report.span)}; "
+                f"{plural_word(report.missing, 'falta', 'faltan')} {fmt_int(report.missing)} en "
+                f"{plural(len(report.ranges), 'tramo', number=fmt_int(len(report.ranges)))}: "
+                f"{text}.")
         if report.duplicates:
             desc += (f" {capitalize_first(plural(len(report.duplicates), 'identificador'))} "
                      f"{plural_word(len(report.duplicates), 'aparece', 'aparecen')} repetido "
@@ -773,19 +819,19 @@ class LogGapDetector(Detector):
             sorted(states.items(), key=lambda x: _GAP_STATE_ORDER[x[0]])) + ".")
         # Resumen corto para la cronología ejecutiva (R5-A‴): sin la lista de archivos.
         summary = (f"Huecos de EventRecordID en {plural(len(rows), 'secuencia')} de "
-                   f"{plural(len(files), 'archivo')} ({missing} "
+                   f"{plural(len(files), 'archivo')} ({fmt_int(missing)} "
                    f"{plural_word(missing, 'identificador', 'identificadores')} en "
-                   f"{plural(ranges, 'tramo')}). {state_line}")
+                   f"{plural(ranges, 'tramo', number=fmt_int(ranges))}). {state_line}")
         if len(rows) == 1:
             desc = rows[0]["description"]
             summary = desc
         else:
             desc = (f"Se detectaron huecos de EventRecordID en "
                     f"{plural(len(rows), 'secuencia')} (archivo y canal) de "
-                    f"{plural(len(files), 'archivo')}: {missing} "
+                    f"{plural(len(files), 'archivo')}: {fmt_int(missing)} "
                     f"{plural_word(missing, 'identificador', 'identificadores')} "
                     f"{plural_word(missing, 'falta', 'faltan')} en "
-                    f"{plural(ranges, 'tramo')}. Por estado: "
+                    f"{plural(ranges, 'tramo', number=fmt_int(ranges))}. Por estado: "
                     + "; ".join(f"{GAP_STATE_LABELS[s]}: {n}" for s, n in
                                 sorted(states.items(), key=lambda x: _GAP_STATE_ORDER[x[0]]))
                     + ". Detalle por archivo y canal en la tabla del hallazgo y en el "
@@ -1209,7 +1255,8 @@ class PrivilegedGroupDetector(Detector):
             group_dom = ev.get_field("TargetDomainName")
             group = (f"{group_dom}\\{group_name}" if group_name and group_dom not in ("", "-")
                      else group_name) or ctx.resolver.resolve(group_sid)
-            actor = ev.get_field("SubjectUserName") or "?"
+            # La cuenta se escribe igual en todo el informe, con su dominio.
+            actor = _actor_of(ev) or "?"
             findings.append(make_finding(
                 "PR-001", (f"{member} añadido al grupo {group}" if named
                            else f"Cuenta sin nombre registrado añadida al grupo {group}"),
@@ -1293,7 +1340,8 @@ class AccountLifecycleDetector(Detector):
             sid = ev.get_field("TargetSid").upper()
             account, named = account_label(ev, target_account(ev))
             who = [account] if named else []
-            actor = ev.get_field("SubjectUserName") or "?"
+            # La cuenta se escribe igual en todo el informe, con su dominio.
+            actor = _actor_of(ev) or "?"
             elevated = [p for p in priv_adds if p.get_field("MemberSid").upper() == sid and sid
                         and timedelta(0) <= p.timestamp - ev.timestamp <= cfg.backdoor_window]
             deleted = [d for d in deletions if d.get_field("TargetSid").upper() == sid and sid
@@ -1346,7 +1394,8 @@ class AccountLifecycleDetector(Detector):
             if ev.get_field("TargetSid").upper() in temp_sids:
                 continue
             account, named = account_label(ev, target_account(ev))
-            actor = ev.get_field("SubjectUserName") or "?"
+            # La cuenta se escribe igual en todo el informe, con su dominio.
+            actor = _actor_of(ev) or "?"
             findings.append(make_finding(
                 "AC-002", (f"Cuenta de usuario eliminada: {account}" if named
                            else "Cuenta de usuario eliminada sin nombre registrado"),
@@ -2231,10 +2280,16 @@ def _merge_findings(run: list[Finding], ctx: DetectionContext) -> Finding:
     full: dict[str, str] = {}
     for k, values in observed.items():
         # EventID es una lista de números que la propia regla genera: se une como conjunto
-        # ordenado (dos hallazgos «4720» y «4720, 4722» dan «4720, 4722»).
-        joined = (", ".join(str(i) for i in sorted({int(x) for v in values
-                                                     for x in v.split(",") if x.strip()}))
-                  if k == "EventID" else ", ".join(values))
+        # ordenado (dos hallazgos «4720» y «4720, 4722» dan «4720, 4722»). Lo que no sea un
+        # número se conserva tal cual en vez de reventar: un valor recortado o una regla que
+        # escriba otra cosa no pueden tumbar la generación del informe.
+        if k == "EventID":
+            parts = [x.strip() for v in values for x in v.split(",") if x.strip()]
+            numbers = sorted({int(x) for x in parts if x.isdigit()})
+            joined = ", ".join([*(str(i) for i in numbers),
+                                *dict.fromkeys(x for x in parts if not x.isdigit())])
+        else:
+            joined = ", ".join(values)
         evidence[k] = clip_value(joined)
         if evidence[k] != joined:
             full[k] = joined

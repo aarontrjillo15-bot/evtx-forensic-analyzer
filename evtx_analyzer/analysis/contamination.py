@@ -32,7 +32,7 @@ from datetime import datetime, timedelta
 from typing import Any, Iterable
 
 from ..core.models import EvtxEvent, display_name
-from ..core.text import plural
+from ..core.text import lista_legible, plural, plural_word
 from ..core.timeutils import to_iso
 from .sid_resolver import domain_sid_of
 
@@ -47,6 +47,10 @@ MAX_FILE_GAP = COVERAGE_GAP_THRESHOLD
 
 CROSS_DOMAIN = "CROSS_DOMAIN"
 TIME_GAP = "TIME_GAP"
+#: Un mismo SID observado con el mismo nombre de cuenta bajo dominios distintos. No es un
+#: renombrado (eso lo informa AN-002, que compara el nombre sin dominio): o los registros
+#: proceden de equipos que escriben el dominio de otra forma, o se han mezclado evidencias.
+SID_DOMAIN_CONFLICT = "SID_DOMAIN_CONFLICT"
 #: Diagnóstico: los registros leídos de un archivo no coinciden con los de la timeline.
 RECORD_COUNT_MISMATCH = "RECORD_COUNT_MISMATCH"
 #: Diagnóstico: el cálculo de huecos de EventRecordID no superó su verificación interna.
@@ -213,13 +217,19 @@ def detect_cross_domain(events: Iterable[EvtxEvent]) -> list[AnalysisWarning]:
 
 @dataclass(frozen=True)
 class TemporalCoverage:
-    """Resultado único del cálculo de cobertura temporal (3.3)."""
+    """Resultado único del cálculo de cobertura temporal (3.3).
 
-    start: datetime | None
-    end: datetime | None
+    Se calcula una sola vez por análisis, en ``build_summary``, y queda en
+    ``ForensicSummary.coverage``: la advertencia de la Sección 3, la limitación, la frase
+    de la sección antiforense y la narrativa leen ese mismo objeto, sin recorrer la
+    cronología otra vez.
+    """
+
+    start: datetime | None = None
+    end: datetime | None = None
     #: ``[{"before": [archivos], "after": archivo, "end": iso, "start": iso, "days": n}]``
-    gaps: tuple[dict, ...]
-    threshold_days: int
+    gaps: tuple[dict, ...] = ()
+    threshold_days: int = COVERAGE_GAP_THRESHOLD.days
 
     @property
     def biggest(self) -> dict | None:
@@ -235,8 +245,12 @@ def temporal_coverage(events: Iterable[EvtxEvent],
     gaps = []
     for (t0, f0), (t1, f1) in zip(stamps, stamps[1:]):
         if t1 - t0 > threshold:
+            # ``same_file``: la separación cae dentro de un mismo archivo, así que es también
+            # un silencio interno (AF-003, con su propio umbral) y el texto lo remite allí
+            # para que el lector no vea el mismo periodo contado dos veces.
             gaps.append({"before": [display_name(f0)], "after": display_name(f1),
-                         "end": to_iso(t0), "start": to_iso(t1), "days": (t1 - t0).days})
+                         "end": to_iso(t0), "start": to_iso(t1), "days": (t1 - t0).days,
+                         "same_file": f0 == f1})
     return TemporalCoverage(stamps[0][0] if stamps else None,
                             stamps[-1][0] if stamps else None,
                             tuple(gaps), threshold.days)
@@ -250,17 +264,32 @@ def coverage_text(cov: TemporalCoverage) -> str:
         return (f"Los registros aportados no presentan separaciones de más de "
                 f"{cov.threshold_days} días entre registros consecutivos. Se refiere a la "
                 "presencia de registros, no a la actividad de los equipos.")
-    return (f"Los registros aportados presentan {plural(len(cov.gaps), 'periodo')} de más de "
-            f"{cov.threshold_days} días sin ningún registro; el mayor, de "
-            f"{plural(big['days'], 'día')}, va de {big['end'][:10]} ({', '.join(big['before'])}) "
-            f"a {big['start'][:10]} ({big['after']}). Indica ausencia de registros en la "
-            "evidencia aportada, no necesariamente ausencia de actividad en los equipos.")
+    texto = (f"Los registros aportados presentan {plural(len(cov.gaps), 'periodo')} de más de "
+             f"{cov.threshold_days} días sin ningún registro; el mayor, de "
+             f"{plural(big['days'], 'día')}, va de {big['end'][:10]} ({', '.join(big['before'])}) "
+             f"a {big['start'][:10]} ({big['after']}). Indica ausencia de registros en la "
+             "evidencia aportada, no necesariamente ausencia de actividad en los equipos.")
+    internos = sum(1 for g in cov.gaps if g.get("same_file"))
+    if internos:
+        texto += (f" {plural(internos, 'periodo')} "
+                  f"{plural_word(internos, 'cae', 'caen')} dentro de un mismo archivo, así que "
+                  f"{plural_word(internos, 'figura', 'figuran')} también como "
+                  f"{plural_word(internos, 'silencio')} interno en la tabla de periodos sin "
+                  "actividad de esta misma sección (AF-003, con su propio umbral).")
+    return texto
 
 
 def detect_time_gaps(events: Iterable[EvtxEvent],
-                     max_gap: timedelta = COVERAGE_GAP_THRESHOLD) -> list[AnalysisWarning]:
+                     max_gap: timedelta = COVERAGE_GAP_THRESHOLD,
+                     coverage: TemporalCoverage | None = None) -> list[AnalysisWarning]:
+    """Advertencia de periodos sin registros.
+
+    ``coverage`` evita recalcular: el motor pasa el que ya guardó en el resumen. Si se
+    pasa, ``max_gap`` se ignora y manda su propio umbral, para que el texto y el detalle
+    no puedan citar umbrales distintos.
+    """
     events = list(events)
-    cov = temporal_coverage(events, max_gap)
+    cov = coverage if coverage is not None else temporal_coverage(events, max_gap)
     if not cov.gaps:
         return []
     spans = sorted(_file_spans(events).items(), key=lambda kv: kv[1][0])
@@ -270,11 +299,37 @@ def detect_time_gaps(events: Iterable[EvtxEvent],
         f"periodos o incidentes no relacionados. {VALIDATION_NOTE}",
         {"gaps": list(cov.gaps),
          "files": {display_name(n): [to_iso(a), to_iso(b)] for n, (a, b) in spans},
-         "max_gap_days": max_gap.days})]
+         "max_gap_days": cov.threshold_days})]
 
 
-def detect_contamination(events: Iterable[EvtxEvent]) -> list[AnalysisWarning]:
-    """Advertencias de contaminación (dominios distintos y periodos sin registros de más
-    de ``COVERAGE_GAP_THRESHOLD``)."""
+def detect_sid_domain_conflicts(resolver) -> list[AnalysisWarning]:
+    """Un mismo SID con el mismo nombre de cuenta bajo dominios distintos.
+
+    ``SidResolver.conflicts()`` devuelve todo SID observado con más de un nombre; los que
+    además cambian de nombre sin dominio son renombrados y ya los informa AN-002. Lo que
+    queda —mismo nombre, otro dominio— apunta a evidencias de orígenes distintos mezcladas,
+    que es de lo que avisa esta sección.
+    """
+    renamed = set(resolver.renamed_accounts())
+    casos = {sid: names for sid, names in resolver.conflicts().items() if sid not in renamed}
+    if not casos:
+        return []
+    detalle = [f"{sid} ({lista_legible(names)})" for sid, names in sorted(casos.items())]
+    return [AnalysisWarning(
+        SID_DOMAIN_CONFLICT, "Un mismo SID con dominios distintos",
+        f"{plural(len(casos), 'identificador de seguridad')} "
+        f"{plural_word(len(casos), 'aparece', 'aparecen')} con el mismo nombre de cuenta "
+        f"bajo más de un dominio: {lista_legible(detalle, 6, cosa='SID', plural_cosa='SID')}. "
+        "No es un renombrado de cuenta; puede deberse a que los equipos escriban el dominio "
+        f"de distinta forma o a evidencias de orígenes distintos. {VALIDATION_NOTE}",
+        {"sids": {sid: list(names) for sid, names in sorted(casos.items())}})]
+
+
+def detect_contamination(events: Iterable[EvtxEvent],
+                         coverage: TemporalCoverage | None = None,
+                         resolver=None) -> list[AnalysisWarning]:
+    """Advertencias de contaminación: dominios distintos, periodos sin registros de más de
+    ``COVERAGE_GAP_THRESHOLD`` y, con ``resolver``, SID con dominios distintos."""
     events = list(events)
-    return [*detect_cross_domain(events), *detect_time_gaps(events)]
+    return [*detect_cross_domain(events), *detect_time_gaps(events, coverage=coverage),
+            *(detect_sid_domain_conflicts(resolver) if resolver is not None else [])]

@@ -120,7 +120,11 @@ class ForensicAnalyzer:
                                               for p in stats if p.header_complete))
         findings = run_detectors(ctx, self.detectors)
         summary = build_summary(timeline, findings, sessions, resolver)
-        warnings = detect_contamination(timeline) + list(ctx.diagnostics)
+        # La cobertura temporal ya se calculó en el resumen: se la pasamos para que la
+        # advertencia y el informe citen el mismo resultado sin recorrer la cronología otra vez.
+        warnings = (detect_contamination(timeline, coverage=summary.coverage,
+                                         resolver=resolver)
+                    + list(ctx.diagnostics))
         return AnalysisResult(timeline, sessions, findings, summary, resolver, self.config,
                               parse_stats or [], warnings)
 

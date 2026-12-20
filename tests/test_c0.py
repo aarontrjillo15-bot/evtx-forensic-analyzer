@@ -17,7 +17,8 @@ from evtx_analyzer.analysis.timeline import Timeline
 from evtx_analyzer.core.case_manager import Case
 from evtx_analyzer.core.event_catalog import CH_DEFENDER
 from evtx_analyzer.core.models import EventCategory, Severity
-from evtx_analyzer.reporting import build_report
+from evtx_analyzer.reporting import build_report, render_html
+from evtx_analyzer.reporting.exporters import csv_tables
 from evtx_analyzer.reporting import model as rm
 from factories import make_event
 
@@ -179,8 +180,16 @@ def test_defender_context_in_timeline_row_labelled():
     ev.user_sid = "S-1-5-18"
     result, report = _report([ev])
     rows = [r for r in report["timeline"]["events"] if r["event_id"] == 1116]
-    assert rows and rows[0]["user"] == f"{rm.DETECTION_CONTEXT_LABEL}: WS\\eve"
+    # La etiqueta va en su propio campo: "user" es un dato que se exporta tal cual al CSV
+    # y al JSON, y ahí una etiqueta no es una cuenta.
+    assert rows and rows[0]["user"] == ""
+    assert rows[0]["user_note"] == f"{rm.DETECTION_CONTEXT_LABEL}: WS\\eve"
     assert not any(n.lower().endswith("eve") for n in result.summary.users.names)
+    # La vista sí la muestra; la tabla del CSV, no.
+    assert f"{rm.DETECTION_CONTEXT_LABEL}: WS\\eve" in render_html(report)
+    columns, csv_rows = csv_tables(report)["timeline"]
+    assert "user_note" not in columns
+    assert [r["user"] for r in csv_rows if r["event_id"] == 1116] == [""]
 
 
 # --- 0.5.d Orígenes que no son IP ---------------------------------------------------------------

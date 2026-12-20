@@ -30,7 +30,7 @@ from reportlab.platypus.flowables import PageBreakIfNotEmpty
 from reportlab.platypus.tableofcontents import TableOfContents
 
 from .exporters import ExportedFile, _done
-from ..core.text import plural
+from ..core.text import fmt_int, plural
 from .model import OS_NOT_RECORDED, sentence_case
 
 PAGE_W, PAGE_H = A4
@@ -137,7 +137,7 @@ def cell_char_cap(width: Optional[float] = None) -> int:
 
 
 def _clip_note(text: str, total: int) -> str:
-    return (text.rstrip() + f"… ({total:,} caracteres; valor "
+    return (text.rstrip() + f"… ({fmt_int(total)} caracteres; valor "
             "completo en el JSON)".replace(",", "."))
 
 
@@ -319,6 +319,11 @@ class _Builder:
         self.story.append(CondPageBreak(40 * mm))
         self.p(text, self.st.h3)
 
+    def sub(self, text):
+        """Subtítulo dentro de un apartado: rotula qué contesta cada tabla."""
+        self.story.append(CondPageBreak(28 * mm))
+        self.p(f"<b>{_t(text)}</b>", self.st.small, raw=True)
+
     def badge(self, text: str, fg, bg=None) -> str:
         """Texto de estado en negrita y color (sin fondos, estilo editorial)."""
         return (f'<font color="{fg.hexval().replace("0x", "#")}" name="{self.st.bold}">'
@@ -495,7 +500,7 @@ class _Builder:
         ex = self.r["executive"]
         self.h2(n, title)
         fg, _ = SEV.get(ex["risk_level"], (INK, SOFT))
-        verdict = ex["risk_verdict"].split(": ", 1)[-1]
+        verdict = ex["risk_text"]
         t = Table([[Paragraph(f'<b>{_t("Nivel de compromiso técnico:")}</b> '
                               f'{self.sev(ex["risk_level"], ex["risk_label"].upper())}. '
                               f'{_t(verdict)}', self.st.body)]], colWidths=[CONTENT_W])
@@ -584,14 +589,13 @@ class _Builder:
             self.kv([
                 ("Identificador", f'{ev["evidence_id"]} · {ev["file_name"]}'),
                 ("Ubicación", self.cell(ev["source_path"], self.st.mono)),
-                ("Tamaño", f'{ev["size"]} ({ev["size_bytes"]:,} bytes)'.replace(",", ".")),
+                ("Tamaño", f'{ev["size"]} ({fmt_int(ev["size_bytes"])} bytes)'),
                 ("Formato", fmt),
                 ("Registro en la herramienta", f'{ev["registered_at"]}, por {ev["registered_by"]}'),
                 ("Estación de análisis", f'{ev["acquisition_host"]} ({ev["acquisition_os"]})'),
                 ("Equipo de origen", ev["source_computer"]),
             ("Sistema operativo", ev["source_os"] or OS_NOT_RECORDED),
-                ("Canales / registros",
-                 f'{ev["channels"]} · ' + f'{ev["total_records"]:,}'.replace(",", ".") + " registros"),
+                ("Canales / registros", f'{ev["channels"]} · {ev["records_text"]}'),
             ])
         self.h3("5.2 Obtención de las fuentes")
         self.p(src["acquisition"], self.st.just)
@@ -657,9 +661,8 @@ class _Builder:
                    num_cols=(1, 2, 3, 4))
         self.h3("6.4 Parámetros de detección")
         self.table(("Parámetro", "Valor"),
-                   [(self.cell(k, self.st.mono),
-                     v if not isinstance(v, (list, tuple)) else ", ".join(map(str, v)))
-                    for k, v in m["detection_config"].items()], (45, 55))
+                   [(self.cell(p["name"], self.st.mono), p["value"])
+                    for p in m["detection_config_rows"]], (45, 55))
         self.h3("6.5 Referencias normativas")
         for r in m["references"]:
             self.p(f"•  {r}", self.st.item)
@@ -687,11 +690,12 @@ class _Builder:
         a = an["authentication"]
         self.h3("7.2 Autenticación y cuentas")
         self.p(f'Inicios de sesión exitosos (4624): {a["successful"]} · fallidos (4625): '
-               f'{a["failed"]} ({a["failure_ratio"]} %) · sesiones reconstruidas: '
+               f'{a["failed"]} ({a["failure_ratio_text"]}) · sesiones reconstruidas: '
                f'{a["sessions_total"]} ({a["sessions_remote"]} remotas, '
                f'{a["sessions_privileged"]} con privilegios especiales).', self.st.just)
-        self.table(("Tipo", "Descripción", "Eventos", "%"),
-                   [(t["type"], t["description"], t["count"], t["pct"]) for t in a["logon_types"]],
+        self.table(("Tipo", "Descripción", "Eventos", "Proporción"),
+                   [(t["type"], t["description"], t["count"], t["pct_text"])
+                    for t in a["logon_types"]],
                    (10, 60, 15, 15), num_cols=(0, 2, 3), empty="Sin eventos 4624/4625.")
         rows = ([(r["reason"], r["count"]) for r in a["failure_reasons"]]
                 + [(f'Cuenta: {r["user"]}', r["count"]) for r in a["failed_by_user"]]
@@ -720,8 +724,8 @@ class _Builder:
                    empty="No hay hechos de severidad alta o crítica.")
 
         self.h3("7.4 Matriz de hallazgos y correlación MITRE ATT&CK")
-        matrix_w = (8, 29, 15, 15, 9.5, 11, 12.5)
-        self.p(f'{len(an["findings"])} hallazgo(s) · técnicas: '
+        matrix_w = (8, 29, 14, 12.5, 13, 11, 12.5)
+        self.p(f'{an["findings_count_text"]} · técnicas: '
                f'{an["techniques_text"]}.', self.st.muted)
         self.table(("Ref.", "Hallazgo y significado", "Técnica MITRE ATT&CK", "Ejecutado por",
                     "Severidad", "Respaldo", "Periodo (UTC)"),
@@ -762,7 +766,7 @@ class _Builder:
                          ("Periodo (hora local)", f'{f["first_local"]} a {f["last_local"]}'),
                          ("Registros de respaldo", f'{f["event_count"]} · Event ID '
                                                    f'{f["event_ids"]} · EventRecordID {ids}'),
-                         ("Archivo(s)", f["sources"]), ("Cuentas", f["users"]),
+                         ("Archivos", f["sources"]), ("Cuentas", f["users"]),
                          ("IPs de origen", f["ips"]), ("Reproducción", f["reproduce"])):
                 if v:
                     rows.append([Paragraph(f"<b>{_t(k)}</b>", self.st.small),
@@ -779,29 +783,37 @@ class _Builder:
                 self.table(("Archivo", "Canal", "Equipo", "Faltantes", "Tramos", "Estado"),
                            [(s["file"], s["channel"], s["computer"], s["missing"],
                              s["ranges"], s["state"]) for s in f["sequences"]],
-                           (24, 20, 18, 9, 8, 21), num_cols=(3, 4))
+                           (20, 17, 16, 11, 10, 26), num_cols=(3, 4))
                 self.story.append(Spacer(1, 7))
 
         af = an["antiforensics"]
         self.h3("7.6 Evaluación antiforense e integridad de los registros")
         self.p(f'<b>{_t("Resultado:")}</b> {_t(af["verdict"])}', self.st.just, raw=True)
+        # La sección responde a cuatro preguntas distintas y cada una tiene su tabla: sin
+        # rótulo, el lector no sabe cuál contesta a qué, y menos en los dos apartados que
+        # hablan de periodos sin registros.
+        self.sub("7.6.1 Eventos de manipulación del registro")
         self.table(("Fecha (UTC)", "ID", "Significado", "Cuenta", "Archivo", "Record"),
-                   [(e["timestamp"], e["event_id"], e["meaning"], e["user"], e["source_file"],
+                   [(e["timestamp"], e["event_id"], e["meaning"],
+                     e["user"] or e.get("user_note", ""), e["source_file"],
                      e["record_id"]) for e in af["tampering_events"]], (20, 7, 30, 15, 18, 10),
                    num_cols=(1, 5),
                    empty="No constan eventos de borrado (1102, 104) ni de modificación de la "
                          "política de auditoría (4719).")
+        self.p(f'Detenciones del servicio de registro (1100): {af["service_stops"]}, normalmente '
+               'asociadas a apagados del equipo.', self.st.small_muted)
+        self.sub("7.6.2 Continuidad de la numeración (EventRecordID)")
         if af["record_gaps"]:
             for g in af["record_gaps"]:
                 self.p(f'{g["title"]}: {g["detail"]}')
         else:
             self.p("La numeración de EventRecordID es continua en todas las evidencias.")
+        self.sub("7.6.3 Periodos sin actividad dentro de un archivo")
         self.table(("Periodo sin actividad: desde", "Hasta", "Duración"),
                    [(g["start"], g["end"], g["duration"]) for g in af["silence_gaps"]],
                    (40, 40, 20), num_cols=(2,), empty=af["silence_empty"])
+        self.sub("7.6.4 Cobertura temporal de la evidencia")
         self.p(af["coverage"], self.st.just)            # 3.3: cálculo único de cobertura
-        self.p(f'Detenciones del servicio de registro (1100): {af["service_stops"]}, normalmente '
-               'asociadas a apagados del equipo.', self.st.small_muted)
 
     def s8(self, n, title):
         tl = self.r["timeline"]
@@ -819,12 +831,13 @@ class _Builder:
                      self.cell(e["local"][:19], self.st.mono), e["event_id"],
                      self.cell(self.sev(e["severity"], e["severity_label"]), raw=True),
                      self.cell(f'{_t(e["computer"])}<br/><font size="7" color="#444444">'
-                               f'{_t(e["user"] or "—")}</font>', raw=True),
+                               f'{_t(e["user"] or e.get("user_note") or "—")}</font>',
+                               raw=True),
                      e["summary"],
                      self.cell(f'{e["record_id"]}<br/><font size="6.5" color="#444444">'
                                f'{_t(e["source_file"])}</font>', raw=True),
                      self.cell(e["findings"] or "—", self.st.mono)) for e in tl["events"]],
-                   (11, 11, 6.5, 9, 14, 27, 12, 9.5), num_cols=(2,),
+                   (10.5, 10.5, 6, 11.5, 12, 24.5, 15.5, 9.5), num_cols=(2,),
                    empty="No hay eventos con esa severidad.")
 
     def s9(self, n, title):
@@ -941,7 +954,7 @@ class _Builder:
                      self.cell(g["range"], self.st.mono), g["missing"], g["ranges"],
                      g["state"])
                     for g in ax["gap_ranges"]],
-                   (9, 18, 16, 15, 13, 9, 7, 13), num_cols=(5, 6),
+                   (11, 15, 13, 13, 13, 11, 10, 14), num_cols=(5, 6),
                    empty="Sin secuencias de EventRecordID con huecos.")
         if ax["gap_ranges"]:
             self.p("Una fila por secuencia (archivo y canal). La lista completa de tramos "

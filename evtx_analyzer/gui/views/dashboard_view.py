@@ -5,7 +5,9 @@ from __future__ import annotations
 import customtkinter as ctk
 
 from ...analysis.identities import users_kpi
+from ...analysis.stats import verdict_text
 from ...core.models import EventCategory, Severity
+from ...core.text import fmt_pct, plural
 from .. import theme as T
 from ..controller import fmt_int, human_duration
 from ..widgets import (Card, primary_button, ColumnChart, DonutChart, EmptyState, HBarChart, KpiCard, RiskGauge,
@@ -157,7 +159,8 @@ class DashboardView(View):
         s = res.summary
         case = self.ctl.case
         self.subtitle.configure(
-            text=f"{case.case_number} · {case.case_name} · {len(case.evidence)} evidencia(s) · "
+            text=f"{case.case_number} · {case.case_name} · "
+                 f"{plural(len(case.evidence), 'evidencia')} · "
                  f"{', '.join(sorted(s.computers)) or 'equipo no identificado'}")
         self._show_warnings(res)
         for w in self.risk_badge_box.winfo_children():
@@ -178,8 +181,7 @@ class DashboardView(View):
         self.gauge.set(s.max_severity)
         self.risk_label.configure(text=s.max_severity.label.upper(),
                                   text_color=T.SEVERITY_COLORS[s.max_severity])
-        verdict = s.risk_verdict.split(":", 1)[-1].strip()
-        self.risk_text.configure(text=verdict[:1].upper() + verdict[1:])
+        self.risk_text.configure(text=verdict_text(s.risk_verdict))
 
         items = [(sev.label, s.by_severity.get(sev, 0), T.SEVERITY_COLORS[sev]) for sev in SEV_ORDER]
         self.donut.set(items)
@@ -213,7 +215,8 @@ class DashboardView(View):
         self.auth_ok.configure(text=fmt_int(s.logons_ok))
         self.auth_fail.configure(text=fmt_int(s.logons_failed),
                                  text_color=T.DANGER if s.logons_failed else T.TEXT)
-        self.auth_ratio.configure(text=f"{s.failure_ratio:.1f}%")
+        # Misma forma que el informe: 8,3 % (core.text.fmt_pct).
+        self.auth_ratio.configure(text=fmt_pct(s.failure_ratio))
         self.auth_sessions.configure(
             text=f"{s.sessions_total} · {s.sessions_remote}/{s.sessions_privileged}")
 

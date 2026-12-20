@@ -12,6 +12,7 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
+from ..core.text import plural
 from . import theme as T
 from .display import fit_size, window_scaling
 from .widgets import LabeledEntry, ScrollableFrame, emblem_image, ghost_button, primary_button
@@ -239,7 +240,7 @@ class ReportDialog(ctk.CTkToplevel):
         def done(files):
             names = "\n".join(f"• {f.path.name}  (SHA-256 {f.sha256[:16]}…)" for f in files)
             self.app.alert("Informe pericial generado",
-                           f"Se generaron {len(files)} archivo(s) en {out_dir}. Su SHA-256 quedó "
+                           f"Se generaron {plural(len(files), 'archivo')} en {out_dir}. Su SHA-256 quedó "
                            f"registrado en la cadena de custodia.\n\n{names}", "success")
             if open_after:
                 open_path(out_dir)

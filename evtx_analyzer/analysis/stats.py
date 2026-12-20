@@ -17,6 +17,8 @@ from typing import Iterable, Optional
 from ..core.event_catalog import EVENT_CATALOG
 from ..core.interpretation import is_system_account
 from ..core.models import EvtxEvent, Finding, Severity, real_ip
+from ..core.text import capitalize_first
+from .contamination import TemporalCoverage, temporal_coverage
 from .identities import IpSet, UserSet, unique_ips, unique_users
 from .sessions import LogonSession
 from .sid_resolver import SidResolver
@@ -57,6 +59,19 @@ RISK_VERDICTS = {
 }
 
 
+def verdict_text(verdict: str) -> str:
+    """El dictamen sin su etiqueta y con mayúscula inicial.
+
+    ``RISK_VERDICTS`` pega la etiqueta y el texto con dos puntos, y quien los pinta quiere
+    solo el texto, porque la etiqueta ya va coloreada en su propio sitio. Antes cada
+    consumidor lo separaba por su cuenta —el informe y el PDF con ``split(": ", 1)``, el panel
+    con ``split(":", 1)`` más una capitalización escrita a mano—: cuatro copias que había que
+    mantener a la vez. ``INFO`` no lleva etiqueta y se devuelve entero.
+    """
+    etiqueta, sep, resto = verdict.partition(": ")
+    return capitalize_first(resto if sep and etiqueta.isupper() else verdict)
+
+
 def _top(counter: Counter, n: int = TOP_N) -> list[dict]:
     return [{"name": str(k), "count": v} for k, v in counter.most_common(n)]
 
@@ -79,6 +94,9 @@ class ForensicSummary:
     #: Usuarios únicos e IPs de origen reales (Bloque 2, 2.1 y 2.2).
     users: UserSet = field(default_factory=UserSet)
     ips: IpSet = field(default_factory=IpSet)
+    #: Cobertura temporal (3.3): se calcula aquí una sola vez y la leen la advertencia de
+    #: la Sección 3, la limitación, la sección antiforense y la narrativa.
+    coverage: TemporalCoverage = field(default_factory=TemporalCoverage)
     top_source_ips: Counter = field(default_factory=Counter)
     #: Orígenes registrados que no son una dirección IP (p. ej. «LOCAL»): fuera de las
     #: tablas de IPs, declarados en las limitaciones (cierre de B2, 0.5.d).
@@ -222,6 +240,10 @@ def build_summary(timeline: Timeline, findings: Iterable[Finding] = (),
     s.users = unique_users(relevant, resolver, (x.user for x in sessions))
     s.accounts = s.users.names
     s.ips = unique_ips(ev.source_ip for ev in relevant)
+    # 3.3: sobre la cronología completa, igual que detect_time_gaps, no sobre los eventos
+    # de interés: un periodo sin registros lo es aunque los que falten no estén en el
+    # catálogo. El motor le pasa este resultado a detect_contamination.
+    s.coverage = temporal_coverage(timeline)
     s.sessions_total = len(sessions)
     s.sessions_remote = sum(1 for x in sessions if x.is_remote)
     s.sessions_privileged = sum(1 for x in sessions if x.privileged)

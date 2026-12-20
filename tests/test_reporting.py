@@ -64,7 +64,8 @@ def test_report_follows_une_197010_structure(report):
     assert [s["title"] for s in sections] == EXPECTED_TITLES
     for key, _, _ in SECTIONS:
         assert key in report, key
-    assert report["meta"]["report_code"] == "ITP-CASO-2026-0100"
+    # 4.1: el código identifica la emisión, así que lleva su instante.
+    assert report["meta"]["report_code"] == "ITP-CASO-2026-0100-20261128-1500"
 
 
 def test_judicial_header_uses_given_authority_and_locality(report):

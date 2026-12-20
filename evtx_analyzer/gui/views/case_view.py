@@ -7,8 +7,9 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
-from ...core.case_manager import CASE_CONTEXT_LABELS, EVIDENCE_TYPES
+from ...core.case_manager import CASE_CONTEXT_LABELS, EVIDENCE_TYPES, display_action
 from ...core.evidence import EvidenceItem
+from ...core.text import fmt_dec, fmt_int, plural, plural_word
 from .. import theme as T
 from ..controller import FILTERED_EXPORT_NOTICE, human_size
 from ..widgets import (Badge, Card, HashRow, LabeledEntry, ScrollableFrame, SectionTitle,
@@ -231,7 +232,9 @@ class CaseView(View):
             self.ctl.notify("evidence")
             self.selected_evidence = items[-1].evidence_id
             self._refresh_integrity()
-            self.app.toast(f"{len(items)} evidencia(s) registrada(s) · hash PRE calculado")
+            self.app.toast(f"{plural(len(items), 'evidencia')} "
+                               f"{plural_word(len(items), 'registrada', 'registradas')} "
+                               "· hash PRE calculado")
 
         self.app.run_task("evidence", work, on_done=done,
                           start_message="Registrando evidencia...")
@@ -265,7 +268,8 @@ class CaseView(View):
             if not item.total_records:
                 meta.append(f"{h.chunk_count} chunks")
         if item.total_records:
-            meta.append(f"{item.total_records:,} registros".replace(",", "."))
+            meta.append(plural(item.total_records, "registro", "registros",
+                               fmt_int(item.total_records)))
         if item.source_computer:
             meta.append(item.source_computer)
         ctk.CTkLabel(row, text="  ·  ".join(meta), font=T.font(11), text_color=T.TEXT_MUTED,
@@ -357,7 +361,7 @@ class CaseView(View):
         if res is None:
             self._set_status("#", T.ACCENT, T.ACCENT_SOFT, f"Hash PRE registrado · {item.file_name}",
                              f"Calculado el {pre.computed_at:%Y-%m-%d %H:%M:%S} UTC en "
-                             f"{pre.duration_seconds:.2f} s. Se verificará de nuevo al terminar "
+                             f"{fmt_dec(pre.duration_seconds, 2)} s. Se verificará de nuevo al terminar "
                              "el análisis.")
         elif res.is_intact:
             self._set_status("✓", T.ON_ACCENT, T.SUCCESS, "Evidencia íntegra",
@@ -416,7 +420,8 @@ class CaseView(View):
                          text_color=T.TEXT_FAINT).grid(row=0, column=0, sticky="nw")
             ctk.CTkLabel(row, text=f"{e.timestamp:%Y-%m-%d %H:%M:%S}", width=136, font=T.mono(11),
                          text_color=T.TEXT_MUTED, anchor="w").grid(row=0, column=1, sticky="nw")
-            label = ACTION_LABELS.get(e.action, e.action.replace("_", " ").title())
+            accion = display_action(e.action)
+            label = ACTION_LABELS.get(accion, accion.replace("_", " ").title())
             ctk.CTkLabel(row, text=f"{label}  ·  {e.actor}", font=T.font(12, "bold"),
                          text_color=T.TEXT, anchor="w").grid(row=0, column=2, sticky="w")
             detail = e.details if len(e.details) < 110 else e.details[:107] + "…"

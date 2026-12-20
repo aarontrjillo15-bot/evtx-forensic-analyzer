@@ -21,6 +21,9 @@ from ..core.case_manager import EVIDENCE_TYPES, Case, CaseManager, CaseValidatio
 from ..core.evidence import EvidenceItem
 from ..core.hash_verifier import HashStage, IntegrityResult
 from ..core.models import EvtxEvent, Finding, Severity, evidence_key
+# Separador de miles del español: una sola implementación, en core.text, para que la
+# interfaz y el informe no puedan divergir. Las vistas lo importan desde aquí.
+from ..core.text import fmt_dec, fmt_int  # noqa: F401
 from ..parser.evtx_reader import (  # noqa: F401 - FILTERED_EXPORT_NOTICE lo usan las vistas
     FILTERED_EXPORT_NOTICE, fetch_record_xml, probe_filtered_export)
 from .workers import Reporter
@@ -77,7 +80,7 @@ def human_size(n: int) -> str:
     size = float(n)
     for unit in ("B", "KB", "MB", "GB", "TB"):
         if size < 1024 or unit == "TB":
-            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+            return f"{size:.0f} {unit}" if unit == "B" else f"{fmt_dec(size)} {unit}"
         size /= 1024
     return f"{n} B"
 
@@ -98,9 +101,6 @@ def human_duration(seconds: float) -> str:
     return f"{minutes} min"
 
 
-def fmt_int(n: int) -> str:
-    """Separador de miles con punto (convención en español)."""
-    return f"{n:,}".replace(",", ".")
 
 
 class AppController:

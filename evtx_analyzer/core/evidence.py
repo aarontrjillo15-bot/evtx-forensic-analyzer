@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Optional
 
 from .hash_verifier import HashRecord
+from .text import fmt_dec
 from .timeutils import from_iso, to_iso, utc_now
 
 EVTX_SIGNATURE = b"ElfFile\x00"
@@ -178,9 +179,9 @@ class EvidenceItem:
         size = float(self.file_size)
         for unit in ("B", "KB", "MB", "GB"):
             if size < 1024 or unit == "GB":
-                return f"{size:.0f} {unit}" if unit == "B" else f"{size:.2f} {unit}"
+                return f"{size:.0f} {unit}" if unit == "B" else f"{fmt_dec(size, 2)} {unit}"
             size /= 1024
-        return f"{size:.2f} GB"
+        return f"{fmt_dec(size, 2)} GB"
 
     def enrich(self, *, computer: str = "", os_name: str = "", channels=None,
                first_event=None, last_event=None, total_records: int = 0,

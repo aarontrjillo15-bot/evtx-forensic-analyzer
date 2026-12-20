@@ -236,7 +236,19 @@ class SidResolver:
         return f"{name} ({sid})" if name else sid
 
     def account_of(self, ev: EvtxEvent) -> str:
-        """Cuenta afectada por el evento con el SID resuelto cuando proceda."""
+        """Cuenta afectada por el evento, con el SID resuelto cuando proceda.
+
+        En 4728/4732 el miembro sale del DN (``CN=eve,DC=corp``), que no trae dominio. Si
+        su ``MemberSid`` se conoce en la forma ``DOMINIO\\cuenta`` —normalmente porque otro
+        evento la nombró así—, se devuelve esa: la misma cuenta tiene que escribirse igual
+        en todo el informe, que se lee salteado y donde una ficha suelta debe bastarse.
+        """
+        if ev.event_id in GROUP_MEMBERSHIP_EVENTS:
+            member_sid = ev.get_field("MemberSid").strip()
+            if _valid_sid(member_sid):
+                conocido = self.resolve(member_sid, default="")
+                if "\\" in conocido:
+                    return conocido
         user = ev.target_user
         if ev.event_id in GROUP_MEMBERSHIP_EVENTS or _valid_sid(user):
             return self.resolve(user) if _valid_sid(user) else user

@@ -24,15 +24,16 @@ from ..analysis.engine import AnalysisResult
 from ..analysis.identities import ACTOR_NOT_RECORDED as _ACTOR_NOT_RECORDED
 from ..analysis.identities import (SOURCE_IPS_DEFINITION, UNIQUE_USERS_DEFINITION,
                                    is_user_account, ips_text, unique_ips, users_kpi)
-from ..analysis.contamination import coverage_text, temporal_coverage
-from ..analysis.levels import compromise_levels
-from ..analysis.stats import severity_breakdown
-from ..core.case_manager import Case
+from ..analysis.contamination import CROSS_DOMAIN, SID_DOMAIN_CONFLICT, coverage_text
+from ..analysis.levels import UNRECORDED_COMPUTER, compromise_levels
+from ..analysis.stats import severity_breakdown, verdict_text
+from ..core.case_manager import Case, display_action
 from ..core.event_catalog import EVENT_CATALOG
 from ..core.hash_verifier import compare_records
 from ..core.models import (EventCategory, EvtxEvent, Finding, LogonType, Severity,
                            display_name, evidence_key)
-from ..core.text import capitalize_first, lista_legible, plural, plural_word
+from ..core.text import (capitalize_first, fmt_dec, fmt_int, fmt_pct, lista_legible, plural,
+                         plural_word)
 from .propositions import VERDICTS, findings_for, rules_for
 
 REPORT_TITLE = "Informe Técnico Pericial en Informática Forense"
@@ -152,28 +153,43 @@ def fmt_dt(dt: Optional[datetime], seconds: bool = True) -> str:
     return dt.strftime("%Y-%m-%d %H:%M:%S" if seconds else "%Y-%m-%d %H:%M") + " UTC"
 
 
-def fmt_int(n: int) -> str:
-    return f"{n:,}".replace(",", ".")
-
-
 def fmt_size(n: int) -> str:
     size = float(n)
     for unit in ("B", "KB", "MB", "GB"):
         if size < 1024 or unit == "GB":
-            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.2f} {unit}"
+            return f"{size:.0f} {unit}" if unit == "B" else f"{fmt_dec(size, 2)} {unit}"
         size /= 1024
-    return f"{size:.2f} GB"
+    return f"{fmt_dec(size, 2)} GB"
 
 
 def fmt_span(start: Optional[datetime], end: Optional[datetime]) -> str:
     if not start or not end:
         return "—"
-    days = (end - start).total_seconds() / 86400
-    if days >= 365:
-        return f"{days / 365.25:.1f} años".replace(".", ",")
-    if days >= 1:
-        return f"{days:.0f} días"
-    return f"{days * 24:.1f} horas".replace(".", ",")
+    seg = (end - start).total_seconds()
+    if seg < 60:                                   # una exportación filtrada puede cubrir
+        return plural(round(seg), "segundo")       # segundos: «0,0 horas» se leía como «nada»
+    if seg < 3600:
+        return plural(round(seg / 60), "minuto")
+    if seg < 86400:
+        return _redondo(seg / 3600, "hora")
+    dias = seg / 86400
+    if dias < 10:                                  # pocos días: el decimal informa
+        return _redondo(dias, "día")
+    if dias < 365:                                 # muchos: «364,6 días» solo sería ruido
+        return plural(round(dias), "día")
+    return _redondo(dias / 365.25, "año")
+
+
+def _redondo(valor: float, unidad: str) -> str:
+    """``'3 horas'`` si la cifra es redonda, ``'3,4 horas'`` si no.
+
+    Evita el decimal inútil de «3,0 horas» y «1,0 años», y de paso la falta de concordancia
+    de «1 días» y «1 años».
+    """
+    entero = round(valor)
+    if abs(valor - entero) < 0.05:
+        return plural(entero, unidad)
+    return f"{fmt_dec(valor)} {plural_word(2, unidad)}"
 
 
 def _pkg_version(name: str) -> str:
@@ -198,19 +214,18 @@ def _bare(user: str) -> str:
 DETECTION_CONTEXT_LABEL = "Contexto de la detección"
 
 
-def _row_user(ev: EvtxEvent, resolver=None) -> str:
-    """Columna «Usuario» de la línea de tiempo del §8.
+def _user_note(ev: EvtxEvent) -> str:
+    """Aclaración de la columna «Usuario» cuando el evento no registra una cuenta.
 
-    Defender 1116/1117 no registra actor: si el evento no aporta otra cuenta, la fila
-    muestra «Detection User» rotulado como contexto, sin sumarlo a los usuarios únicos
-    (``_USER_FIELDS`` no lo incluye).
+    Defender 1116/1117 no registra actor: ``Detection User`` es el contexto en que se
+    detectó la amenaza. Va en un campo propio, rotulado, y **no** en ``user``: ese campo
+    se exporta tal cual al CSV y al JSON, donde una etiqueta no es un dato.
     """
-    user = _user(ev, resolver)
-    if not user and ev.event_id in (1116, 1117) and _external_source(ev):
+    if ev.event_id in (1116, 1117) and _external_source(ev):
         context = ev.get_field("Detection User").strip()
         if context and context != "-":
             return f"{DETECTION_CONTEXT_LABEL}: {context}"
-    return user
+    return ""
 
 
 def event_row(ev: EvtxEvent, resolver=None) -> dict:
@@ -224,7 +239,9 @@ def event_row(ev: EvtxEvent, resolver=None) -> dict:
         "severity_label": ev.severity.label,
         "category": ev.category.value,
         "computer": ev.computer,
-        "user": _row_user(ev, resolver),
+        "user": _user(ev, resolver),
+        # Solo para la vista: la cuenta sigue en "user" (dato) y la aclaración, aparte.
+        "user_note": _user_note(ev),
         "source_ip": ev.source_ip,
         "logon_type": lt.value if lt is not None else "",
         "description": ev.description,
@@ -267,7 +284,8 @@ def _s1_case(case: Case) -> dict:
         "custody_broken_at": broken_at,
         "custody": [{
             "sequence": e.sequence, "timestamp": fmt_dt(e.timestamp), "actor": e.actor,
-            "action": e.action, "details": e.details, "evidence_id": e.evidence_id or "—",
+            "action": display_action(e.action), "details": e.details,
+            "evidence_id": e.evidence_id or "—",
             "entry_hash": e.entry_hash,
         } for e in case.custody_log],
     }
@@ -294,6 +312,9 @@ def _s2_evidence(case: Case) -> list[dict]:
             "first_event": fmt_dt(item.first_event),
             "last_event": fmt_dt(item.last_event),
             "total_records": item.total_records,
+            "size_bytes_text": fmt_int(item.file_size),
+            "records_text": plural(item.total_records, "registro", "registros",
+                                   fmt_int(item.total_records)),
             "fs_modified": fmt_dt(item.fs_modified),
             "dirty": bool(h and h.is_dirty),
             "header_checksum_valid": bool(h and h.checksum_valid),
@@ -344,11 +365,16 @@ def _s4_environment(result: AnalysisResult) -> dict:
                       for n, p in LIBRARIES],
         "standards": list(STANDARDS),
         "methodology": [{"phase": p, "stages": s, "description": d} for p, s, d in METHODOLOGY],
+        # El diccionario crudo para el JSON; las filas legibles para la tabla 6.4, que la
+        # lee una persona («lunes a viernes», no «[0, 1, 2, 3, 4]»).
         "detection_config": result.config.to_dict(),
+        "detection_config_rows": [{"name": k, "value": v}
+                                  for k, v in result.config.display_rows()],
         "parse_stats": [{
             "file": p.file_path.replace("\\", "/").split("/")[-1],
             "records_seen": p.records_seen, "records_parsed": p.records_parsed,
-            "records_failed": p.records_failed, "duration": f"{p.duration_seconds:.1f} s",
+            "records_failed": p.records_failed,
+            "duration": f"{fmt_dec(p.duration_seconds)} s",
         } for p in result.parse_stats],
     }
 
@@ -367,7 +393,7 @@ def _narrative(case: Case, result: AnalysisResult) -> list[str]:
     paras = [
         f"Se analizaron {plural(len(case.evidence), 'evidencia')} "
         f"{plural_word(len(case.evidence), 'procedente')} de {comps}. "
-        + coverage_text(temporal_coverage(result.timeline)),
+        + coverage_text(result.summary.coverage),
     ]
     if result.findings:
         numbered = numbered_findings(result)
@@ -385,7 +411,7 @@ def _narrative(case: Case, result: AnalysisResult) -> list[str]:
                  f"{plural_word(s.logons_ok, 'inicio de sesión')} "
                  f"{plural_word(s.logons_ok, 'exitoso')} y "
                  f"{fmt_int(s.logons_failed)} {plural_word(s.logons_failed, 'fallido')} "
-                 f"({f'{s.failure_ratio:.1f}'.replace('.', ',')} % de fallo); "
+                 f"({fmt_pct(s.failure_ratio)} de fallo); "
                  f"{fmt_int(s.sessions_total)} sesiones reconstruidas, de ellas "
                  f"{fmt_int(s.sessions_privileged)} con privilegios especiales.")
     return paras
@@ -457,7 +483,7 @@ def risk_text(result: AnalysisResult, now: Optional[datetime] = None) -> str:
     """Texto del dictamen global (sin la etiqueta), con mayúscula inicial y ajustado a la
     antigüedad: un incidente histórico no "requiere respuesta inmediata"."""
     s = result.summary
-    text = s.risk_verdict.split(": ", 1)[-1]
+    text = verdict_text(s.risk_verdict)
     age = evidence_age(result, now or datetime.now(timezone.utc))
     if s.max_severity >= Severity.CRITICAL and age is not None and age > HISTORICAL_AGE:
         text = HISTORICAL_CRITICAL_VERDICT
@@ -502,7 +528,8 @@ def _s6_authentication(result: AnalysisResult) -> dict:
     for code, count in sorted(s.logon_types.items(), key=lambda kv: -kv[1]):
         lt = LogonType.parse(code)
         logon_types.append({"type": code, "description": lt.description if lt else "Desconocido",
-                            "count": count, "pct": round(100 * count / total_types, 1)})
+                            "count": count, "pct": round(100 * count / total_types, 1),
+                            "pct_text": fmt_pct(100 * count / total_types)})
 
     per_user: dict[str, dict[str, Any]] = defaultdict(
         lambda: {"user": "", "sessions": 0, "privileged": 0, "remote": 0, "sources": set()})
@@ -533,7 +560,9 @@ def _s6_authentication(result: AnalysisResult) -> dict:
     return {
         "successful": s.logons_ok,
         "failed": s.logons_failed,
+        # El número crudo para quien lea el JSON; el texto, ya formateado, para la vista.
         "failure_ratio": s.failure_ratio,
+        "failure_ratio_text": fmt_pct(s.failure_ratio),
         "sessions_total": s.sessions_total,
         "sessions_remote": s.sessions_remote,
         "sessions_privileged": s.sessions_privileged,
@@ -684,7 +713,7 @@ def _s9_antiforensics(case: Case, result: AnalysisResult) -> dict:
         # advertencia y la limitación de la Sección 3.
         "silence_empty": ("Ningún archivo presenta, en su interior, periodos sin eventos "
                           f"superiores al umbral de {_silence_threshold(result)}."),
-        "coverage": coverage_text(temporal_coverage(result.timeline)),
+        "coverage": coverage_text(result.summary.coverage),
         "antiforensic_findings": anti,
         "headers": headers,
         "parse": parse,
@@ -889,7 +918,8 @@ def _s10_recommendations(result: AnalysisResult, now: Optional[datetime] = None,
     historical_note = ""
     if historical and not lab:
         historical_note = (
-            f"El último evento registrado tiene {age.days} días de antigüedad respecto a la "
+            f"El último evento registrado tiene "
+            f"{plural(age.days, 'día', number=fmt_int(age.days))} de antigüedad respecto a la "
             "fecha de este informe (más de 90): antes de aplicar las medidas, una auditoría "
             "retrospectiva debe confirmar si el compromiso sigue activo (cuentas, servicios y "
             "tareas persistentes, conexiones actuales).")
@@ -1120,14 +1150,16 @@ def _s3_scope(case: Case, result: AnalysisResult, offset: int) -> dict:
     channels = sorted({c for item in case.evidence for c in item.channels}) or sorted(s.channels)
     return {
         "items": [
-            f"{len(case.evidence)} archivo(s) .evtx: "
+            f"{plural(len(case.evidence), 'archivo')} .evtx: "
             + lista_legible(f"{e.file_name} ({e.evidence_id})" for e in case.evidence) + ".",
             f"Canales: {lista_legible(channels, vacio='—')}. Equipos: "
             f"{lista_legible((c for c, _ in s.computers.most_common()), vacio='—')}.",
             f"Periodo cubierto por los registros: {fmt_dt(s.start)} a {fmt_dt(s.end)}.",
-            f"{fmt_int(s.total_events)} registros leídos en su totalidad; "
-            f"{fmt_int(s.relevant_events)} pertenecen al catálogo de {len(EVENT_CATALOG)} Event "
-            "IDs de interés forense (Anexo B).",
+            f"{plural(s.total_events, 'registro', 'registros', fmt_int(s.total_events))} "
+            f"{plural_word(s.total_events, 'leído', 'leídos')} en su totalidad; "
+            f"{fmt_int(s.relevant_events)} "
+            f"{plural_word(s.relevant_events, 'pertenece', 'pertenecen')} al catálogo de "
+            f"{len(EVENT_CATALOG)} Event IDs de interés forense (Anexo B).",
         ],
         # 3.2: cada limitación sale del estado del caso; las que no pueden derivarse de la
         # evidencia se declaran como «Supuesto».
@@ -1135,11 +1167,6 @@ def _s3_scope(case: Case, result: AnalysisResult, offset: int) -> dict:
         "warnings": warnings,
         "filtered_files": filtered,
     }
-
-
-#: Advertencias de la Sección 3 que la lista de limitaciones ya expresa con su propio
-#: texto derivado (3.2/3.3): no se repiten.
-_LIMITATION_WARNINGS = frozenset({"TIME_GAP"})
 
 
 def _case_limitations(case: Case, result: AnalysisResult, offset: int, filtered: list[str],
@@ -1188,7 +1215,7 @@ def _case_limitations(case: Case, result: AnalysisResult, offset: int, filtered:
         out.append(f"Posible exportación filtrada ({lista_legible(filtered)}): los primeros "
                    "registros presentan saltos en EventRecordID, por lo que el archivo puede no "
                    "contener todos los eventos del registro original.")
-    cov = temporal_coverage(result.timeline)
+    cov = result.summary.coverage
     if cov.gaps:
         out.append(coverage_text(cov))
     out.extend(_non_ip_limitation(result.summary))
@@ -1199,8 +1226,36 @@ def _case_limitations(case: Case, result: AnalysisResult, offset: int, filtered:
     out.append("Supuesto: la política de auditoría de los equipos no consta en la evidencia "
                "(solo sus cambios, si se registraron eventos 4719); la actividad que no se "
                "auditaba no puede detectarse.")
-    out.extend(f"{w['title']}: {w['message']}" for w in warnings
-               if w.get("code") not in _LIMITATION_WARNINGS)
+    # Las advertencias NO se repiten aquí con su título y su mensaje: la Sección 3 ya las pinta
+    # en su propio bloque, en HTML y en PDF, y el lector veía el mismo aviso dos veces en la
+    # misma página. Lo que sí corresponde a este apartado es la *consecuencia para el análisis*
+    # de cada aviso, redactada como limitación.
+    out.extend(_warning_limitations(warnings))
+    return out
+
+
+#: Consecuencia para el análisis de cada advertencia de la Sección 3. El aviso describe el
+#: hecho observado; aquí se declara qué deja de poder sostenerse por su causa. Una advertencia
+#: sin entrada no añade limitación: o no la tiene, o ya la expresa un texto derivado propio
+#: —el caso de TIME_GAP, que se escribe desde ``coverage_text(cov)``—.
+_WARNING_LIMITATION = {
+    CROSS_DOMAIN: ("La evidencia procede de varios dominios de Active Directory: las "
+                   "correlaciones entre equipos de dominios distintos no presuponen un único "
+                   "entorno, y un mismo nombre de cuenta puede designar cuentas diferentes."),
+    SID_DOMAIN_CONFLICT: ("Un mismo identificador de seguridad consta con más de un dominio: "
+                          "mientras no se aclare, la atribución de esos eventos a una cuenta "
+                          "concreta no es firme."),
+}
+
+
+def _warning_limitations(warnings: list[dict]) -> list[str]:
+    """Limitaciones que se derivan de las advertencias, sin repetir su texto."""
+    out, seen = [], set()
+    for w in warnings:
+        text = _WARNING_LIMITATION.get(w.get("code"))
+        if text and text not in seen:
+            seen.add(text)
+            out.append(text)
     return out
 
 
@@ -1355,6 +1410,8 @@ def _artifact_cards(case: Case, result: AnalysisResult, integrity: dict) -> list
         p = stats.get(item.source_path) or by_name.get(item.file_name)
         n_find = sum(1 for f in result.findings
                      if any(_same_file(e, item) for e in result.events_for(f)))
+        n_rec = p.records_parsed if p else item.total_records
+        n_err = p.records_failed if p else 0
         state = []
         state.append("íntegro (PRE = POST)" if intact.get(item.evidence_id) else
                      "integridad no verificada")
@@ -1366,9 +1423,10 @@ def _artifact_cards(case: Case, result: AnalysisResult, integrity: dict) -> list
             "state": lista_legible(state, vacio=""),
             "tool": f"{TOOL_NAME} v{__version__} (python-evtx {_pkg_version('python-evtx')})",
             "procedure": "Lectura completa en streaming, normalización, correlación y detección.",
-            "results": (f"{fmt_int(p.records_parsed if p else item.total_records)} registros "
-                        f"procesados, {p.records_failed if p else 0} errores de lectura; "
-                        f"{n_find} hallazgo(s) con respaldo en este archivo."),
+            "results": (f"{plural(n_rec, 'registro', 'registros', fmt_int(n_rec))} "
+                        f"{plural_word(n_rec, 'procesado', 'procesados')}, "
+                        f"{plural(n_err, 'error', 'errores')} de lectura; "
+                        f"{plural(n_find, 'hallazgo')} con respaldo en este archivo."),
         })
     return cards
 
@@ -1518,6 +1576,7 @@ def _s7_analysis(case: Case, result: AnalysisResult, integrity: dict, anti: dict
         "techniques": sorted({t["id"] for f in findings for t in f["mitre"]}),
         "techniques_text": lista_legible(sorted({t["id"] for f in findings for t in f["mitre"]}),
                                          vacio="—"),
+        "findings_count_text": plural(len(findings), "hallazgo"),
         "antiforensics": anti,
     }
 
@@ -1626,6 +1685,15 @@ def _answer(key: str, case: Case, result: AnalysisResult, integrity: dict, anti:
         if tasks:
             return ("SÍ", task_txt.strip(), cite())
         n = sum(f.event_count for f in context["PE-002"])
+        # Mismo criterio que en cuentas y accesos: un «NO» afirma una ausencia, y solo se
+        # puede afirmar si está el canal que registraría el hecho. Esta proposición la
+        # sostienen Security (4697/4698), System (7045), Sysmon y Defender.
+        if not n and not any(_has_channel(case, result, c)
+                             for c in ("security", "system", "sysmon", "defender")):
+            return ("NO CONSTA", "La evidencia no incluye ninguno de los canales que "
+                    "registran la instalación de servicios y la ejecución de herramientas "
+                    "(Security, System, Sysmon o Microsoft Defender), por lo que no pueden "
+                    "afirmarse ni descartarse.", [])
         return ("NO", f"No se identificaron servicios con binarios de ejecución remota o "
                       f"borrado seguro{f'; se registraron {n} instalaciones de servicios sin patrón sospechoso' if n else ''}.",
                 sorted({"PE-002"} if n else set()))
@@ -1650,7 +1718,9 @@ def _answer(key: str, case: Case, result: AnalysisResult, integrity: dict, anti:
         grouped = (f", agrupados en {plural(groups, 'hallazgo')} AD-002"
                    if groups > 1 else "")
         additions = n4719 - n_removed
-        added_txt = (f" {plural(additions, 'evento')} 4719 solo "
+        # El ancla «De ellos» evita que la frase arranque por una cifra, que en castellano
+        # formal se escribe con letra o se reordena.
+        added_txt = (f" De ellos, {plural(additions, 'evento')} 4719 solo "
                      f"{plural_word(additions, 'añade', 'añaden')} auditoría (AD-002b) y no "
                      f"{plural_word(additions, 'reduce', 'reducen')} la visibilidad." if additions > 0 else "")
         if anti["log_clears"]:
@@ -1741,16 +1811,35 @@ def scope_levels(result: AnalysisResult) -> dict:
             "domains": [row(x) for x in raw["domains"]]}
 
 
+def _next_sentence(text: str, addition: str) -> str:
+    """Encadena dos frases sin duplicar el punto final.
+
+    ``rstrip(".")`` se llevaría *todos* los puntos finales, incluidos unos puntos
+    suspensivos; aquí se quita como mucho uno.
+    """
+    base = text[:-1] if text.endswith(".") and not text.endswith("...") else text
+    return f"{base}. {addition}"
+
+
 def _levels_scope(levels: dict) -> str:
     """Ámbito del nivel global para la conclusión general (3.4)."""
-    n_c, n_d = len(levels["computers"]), len(levels["domains"])
+    rows = levels["computers"]
+    # La fila de los hallazgos sin equipo registrado no es un equipo analizado: no se cuenta
+    # aquí, pero sí se menciona, porque el lector que sume las filas la va a ver.
+    unrecorded = any(r["name"] == UNRECORDED_COMPUTER for r in rows)
+    n_c = sum(1 for r in rows if r["name"] != UNRECORDED_COMPUTER)
+    n_d = len(levels["domains"])
     if not n_c:
         return "Los registros no identifican el equipo de origen, por lo que no hay desglose."
     where = ("Corresponde al único equipo analizado" if n_c == 1 else
              f"Es el máximo de los {n_c} equipos analizados")
     if n_d:
         where += f" ({plural(n_d, 'dominio')})"
-    return where + "; el desglose por equipo y dominio cita el hallazgo que fija cada nivel."
+    where += "; el desglose por equipo y dominio cita el hallazgo que fija cada nivel."
+    if unrecorded:
+        where += (" Los hallazgos cuyos eventos no registran el equipo figuran en una fila "
+                  "aparte del desglose.")
+    return where
 
 
 _ORDINALS = ("PRIMERA", "SEGUNDA", "TERCERA", "CUARTA", "QUINTA", "SEXTA", "SÉPTIMA",
@@ -1771,18 +1860,21 @@ def _s9_conclusions(case: Case, result: AnalysisResult, opts: ReportOptions, int
                       "basis": sentence_case(basis), "rules": lista_legible(rules, vacio="")})
     s = result.summary
     levels = scope_levels(result)
-    general = (f"Las evidencias fueron suficientes y se adquirieron y preservaron correctamente"
+    general = ("Las evidencias fueron suficientes y se adquirieron y preservaron correctamente"
                if integrity["all_intact"] else
                "La integridad de las evidencias no quedó plenamente demostrada")
     # 3.4: el nivel global es el máximo de los ámbitos; la conclusión dice de qué ámbitos.
+    # El dictamen es una oración propia (así lo pintan el HTML, el PDF y el panel, tras
+    # «Nivel de compromiso técnico: CRÍTICO.»), así que aquí va detrás de un punto y no de
+    # dos puntos: en español, tras dos puntos no se escribe mayúscula.
     general += (f". El nivel global de compromiso técnico se califica como "
-                f"{s.max_severity.label.upper()}: {risk_text(result, now)}")
-    general = general.rstrip(".") + f". {_levels_scope(levels)}"
+                f"{s.max_severity.label.upper()}. {risk_text(result, now)}")
+    general = _next_sentence(general, _levels_scope(levels))
     # 2.1/2.2: mismas cifras que el panel y el Anexo C (ForensicSummary.users / .ips).
-    general = general.rstrip(".")
-    general += (f". En la evidencia {plural_word(len(s.users), 'consta', 'constan')} "
-                f"{plural(len(s.users), 'usuario único', 'usuarios únicos')} y "
-                f"{ips_text(s.ips)}, según las definiciones bajo el panel.")
+    general = _next_sentence(
+        general, f"En la evidencia {plural_word(len(s.users), 'consta', 'constan')} "
+                 f"{plural(len(s.users), 'usuario único', 'usuarios únicos')} y "
+                 f"{ips_text(s.ips)}, según las definiciones bajo el panel.")
     who = "este perito" if opts.is_expert_report else "el analista"
     return {
         "opening": f"Conforme a los resultados anteriormente expuestos, {who} llega a las "
@@ -1890,7 +1982,7 @@ def _sid_annex_note(result: AnalysisResult, rows: list[dict]) -> str:
             f"panel ({len(users)} en total). La columna «Usuario único» indica por qué el resto "
             "no cuenta.")
     if by_name:
-        text += (f" {plural(by_name, 'usuario')} del panel "
+        text += (f" De ese conjunto, {plural(by_name, 'usuario')} del panel "
                  f"{plural_word(by_name, 'consta', 'constan')} solo por su nombre, sin SID "
                  f"registrado, y no {plural_word(by_name, 'figura', 'figuran')} en esta tabla.")
     return text
@@ -2013,7 +2105,13 @@ def build_report(case: Case, result: AnalysisResult, options: Optional[ReportOpt
             "norms": list(STANDARDS) + (["UNE 197010"] if opts.is_expert_report else []),
             "norms_text": lista_legible(list(STANDARDS)
                                         + (["UNE 197010"] if opts.is_expert_report else [])),
-            "report_code": f"{'ITP' if opts.is_expert_report else 'ITF'}-{case.case_number}",
+            # 4.1: el código identifica la EMISIÓN, no el caso. Dos informes del mismo caso
+            # —p. ej. la variante pericial y la académica, o una reemisión tras corregir un
+            # dato— tenían el mismo código y no había forma de citar uno sin ambigüedad. El
+            # sufijo es el instante de emisión, el mismo que lleva el nombre del archivo y la
+            # entrada INFORME_GENERADO de la cadena de custodia.
+            "report_code": (f"{'ITP' if opts.is_expert_report else 'ITF'}-{case.case_number}"
+                            f"-{generated_at:%Y%m%d-%H%M}"),
             "tool": TOOL_NAME,
             "tool_version": __version__,
             "generated_at": fmt_dt(generated_at),

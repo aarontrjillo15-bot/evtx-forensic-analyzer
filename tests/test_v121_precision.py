@@ -132,7 +132,8 @@ def test_academic_report_has_no_expert_terms_anywhere(tmp_path):
     assert report["conclusions"]["opening"] == (
         "Conforme a los resultados anteriormente expuestos, el analista llega a las "
         "siguientes conclusiones:")
-    assert report["meta"]["report_code"] == "ITF-CASO-2026-0140"
+    # 4.1: el código identifica la emisión, así que lleva su instante.
+    assert report["meta"]["report_code"] == "ITF-CASO-2026-0140-20261119-0200"
     html = re.sub(r"<(style|script)\b.*?</\1>", "", render_html(report), flags=re.S)
     assert not FORBIDDEN.search(html)
     pytest.importorskip("reportlab")
@@ -146,7 +147,7 @@ def test_academic_report_has_no_expert_terms_anywhere(tmp_path):
 def test_expert_report_keeps_expert_wording():
     result = ForensicAnalyzer().analyze_events(_policy_scenario().events)
     report = build_report(_case(), result, generated_at=T0 + timedelta(days=1))
-    assert report["meta"]["report_code"] == "ITP-CASO-2026-0140"
+    assert report["meta"]["report_code"] == "ITP-CASO-2026-0140-20261119-0200"
     assert any(r.startswith("UNE 197010") for r in report["methodology"]["references"])
     assert "este perito" in report["conclusions"]["opening"]
 

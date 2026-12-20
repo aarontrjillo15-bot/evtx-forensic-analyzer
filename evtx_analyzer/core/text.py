@@ -31,12 +31,52 @@ def plural(n: int, singular: str, plural_form: Optional[str] = None,
     return f"{number if number is not None else n} {plural_word(n, singular, plural_form)}"
 
 
+def fmt_int(n: int) -> str:
+    """Entero con el separador de miles del español: ``1.234``.
+
+    Única implementación del formato: el motor, el informe y la interfaz la comparten para
+    que la misma cifra no aparezca escrita de dos maneras.
+
+    Solo para **cantidades**. Un identificador —EventRecordID, Event ID, SID, puerto— se
+    escribe sin separador, porque no es una cantidad sino un nombre: el tramo de registros
+    ``1-200009`` no se escribe ``1-200.009``.
+    """
+    return f"{n:,}".replace(",", ".")
+
+
+def fmt_pct(value: float, decimals: int = 1) -> str:
+    """Porcentaje en convención española: ``8,3 %`` (coma decimal y espacio antes del signo).
+
+    Única forma de escribir un porcentaje. El mismo ratio se imprimía como ``8,3 %`` en la
+    narrativa, ``8.33 %`` en el HTML y el PDF y ``8.3%`` en el panel: tres formas del mismo
+    número. El valor sin formatear sigue en el JSON para quien lo lea con una máquina.
+    """
+    return f"{value:.{decimals}f}".replace(".", ",") + " %"
+
+
+def fmt_dec(value: float, decimals: int = 1) -> str:
+    """Decimal con la coma del español: ``3,4``.
+
+    Para las magnitudes que lee una persona —horas, segundos, megabytes—. El informe escribía
+    «ocurrió 3.4 h antes» y «2.37 MB» con el punto decimal inglés dentro de un texto en
+    castellano, al lado de porcentajes que ya se escribían con coma.
+
+    Como ``fmt_int``, es solo para **magnitudes**. Una versión (``1.2.1``), una dirección IP o
+    un número de apartado no son magnitudes y se escriben tal cual.
+    """
+    return f"{value:.{decimals}f}".replace(".", ",")
+
+
 def capitalize_first(text: str) -> str:
-    """Primera letra en mayúscula sin alterar el resto (a diferencia de ``str.capitalize``)."""
-    for i, ch in enumerate(text):
-        if ch.isalpha():
-            return text[:i] + ch.upper() + text[i + 1:]
-    return text
+    """Primera letra en mayúscula sin alterar el resto (a diferencia de ``str.capitalize``).
+
+    Solo actúa si el texto **empieza** por letra. Antes buscaba la primera letra saltándose
+    lo que hubiera delante, y eso estropeaba las frases que empiezan por otra cosa: «3
+    identificadores» salía «3 Identificadores», ««security.evtx» no presenta…» salía
+    ««Security.evtx» no presenta…» y «(a) la evidencia», «(A) la evidencia». Una frase que
+    empieza por cifra, comilla o paréntesis no lleva mayúscula detrás.
+    """
+    return text[:1].upper() + text[1:] if text[:1].isalpha() else text
 
 
 def join_limited(items, limit: int = 12, sep: str = ", ") -> str:

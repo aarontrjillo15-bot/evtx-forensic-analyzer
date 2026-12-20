@@ -39,12 +39,22 @@ def _destroy(window) -> None:
 
 @contextmanager
 def gui_app(controller, **kwargs):
-    """Crea la ventana principal; omite la prueba si Tk falla al crearla."""
-    try:
-        window = EvtxApp(controller, **kwargs)
-        window.update()
-    except TclError as exc:
-        _skip_tcl(exc, "crear la ventana")
+    """Crea la ventana principal; reintenta una vez y omite la prueba si Tk no arranca.
+
+    El fallo que describe la cabecera del módulo es intermitente: en una misma ejecución
+    bajo Windows unas ventanas se crean y otras no. Un segundo intento distingue ese tropiezo
+    pasajero de un Tk realmente ausente —sin pantalla, sin biblioteca—, que falla las dos
+    veces y sigue omitiendo la prueba. Si el primer intento funciona, no cambia nada.
+    """
+    window = None
+    for intento in (1, 2):
+        try:
+            window = EvtxApp(controller, **kwargs)
+            window.update()
+            break
+        except TclError as exc:
+            if intento == 2:
+                _skip_tcl(exc, "crear la ventana")
     try:
         yield window
     finally:
