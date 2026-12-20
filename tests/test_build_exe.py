@@ -142,3 +142,20 @@ def test_release_and_docs_include_launcher():
         text = doc.read_text(encoding="utf-8")
         assert "iniciar.bat" in text and "Unblock-File" in text, doc.name
         assert "Zone.Identifier" in text and "Authenticode" in text, doc.name
+
+
+def test_la_version_es_la_misma_en_pyproject_y_en_el_paquete():
+    """Las dos fuentes de la versión deben coincidir.
+
+    ``pyproject.toml`` gobierna el empaquetado y ``evtx_analyzer.__version__`` es lo que el
+    informe pericial declara como herramienta que lo produjo —en §6, en la ficha de cada
+    evidencia, en el pie del PDF y en el JSON—. Si se separan, el paquete dice una versión y
+    el informe otra, y el número deja de identificar el código que generó el documento.
+    """
+    import tomllib
+    from evtx_analyzer import __version__
+
+    declarada = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert declarada["project"]["version"] == __version__
+    # Y la Release de esa versión tiene que existir: las notas son parte del entregable.
+    assert (ROOT / "docs" / "releases" / f"v{__version__}.md").is_file()

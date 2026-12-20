@@ -17,4 +17,4 @@ Interfaz: gui (CustomTkinter) y main.py (consola).
 """
 
 __app_name__ = "EVTX Forensic Analyzer"
-__version__ = "1.2.1"
+__version__ = "1.3.0"

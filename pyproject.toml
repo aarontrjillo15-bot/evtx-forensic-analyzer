@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "evtx-forensic-analyzer"
-version = "1.2.1"
+version = "1.3.0"
 description = "Análisis forense de registros de eventos de Windows (.evtx) alineado con ISO/IEC 27037 y NIST SP 800-86"
 readme = "README.md"
 authors = [{ name = "Aaron Alcides Trujillo Villalobos", email = "aaron.trujillo@utp.ac.pa" }]
