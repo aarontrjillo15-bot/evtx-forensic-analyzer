@@ -260,12 +260,30 @@ def test_no_pep701_fstrings_while_supporting_older_python():
     assert not bad, bad
 
 
-def test_package_compiles_with_minimum_python():
+def _minimum_interpreter() -> list[str] | None:
+    """Orden de invocación del intérprete de la versión mínima, o ``None`` si no está.
+
+    En Windows no existe ningún ``python3.10.exe``: los intérpretes se eligen con el lanzador
+    (``py -3.10``). Buscando solo por nombre, esta prueba se omitía allí siempre, tuviera o no
+    instalada esa versión, y callaba en toda una plataforma.
+    """
     major, minor = _min_python()
-    exe = shutil.which(f"python{major}.{minor}") or shutil.which(f"python{major}.{minor + 1}")
-    if exe is None:
+    for version in (f"{major}.{minor}", f"{major}.{minor + 1}"):
+        exe = shutil.which(f"python{version}")
+        if exe:
+            return [exe]
+        lanzador = shutil.which("py")
+        if lanzador and subprocess.run([lanzador, f"-{version}", "-c", ""],
+                                       capture_output=True).returncode == 0:
+            return [lanzador, f"-{version}"]
+    return None
+
+
+def test_package_compiles_with_minimum_python():
+    interprete = _minimum_interpreter()
+    if interprete is None:
         pytest.skip("intérprete de la versión mínima no disponible")
-    out = subprocess.run([exe, "-c", "import ast,pathlib,sys\n"
+    out = subprocess.run([*interprete, "-c", "import ast,pathlib,sys\n"
                           "for p in pathlib.Path(sys.argv[1]).rglob('*.py'):\n"
                           "    ast.parse(p.read_text(encoding='utf-8'), str(p))",
                           str(ROOT / "evtx_analyzer")], capture_output=True, text=True)

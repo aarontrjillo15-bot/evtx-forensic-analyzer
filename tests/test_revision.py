@@ -494,7 +494,8 @@ def test_el_4662_no_deja_el_guid_de_esquema_en_crudo():
     """La línea de tiempo imprimía «%{c6faf700-bfe4-452a-a766-424f84c29583}» en la
     interpretación, teniendo el traductor de GUID de esquema en el propio proyecto.
 
-    El conocido se nombra, el no catalogado se redacta como GUID —sigue siendo citable— y un
+    El conocido se nombra; el que no está en el catálogo conserva el literal único del
+    informe, «GUID no resuelto (…)», y la frase le antepone «con» para que sea gramatical. Un
     DN normal pasa intacto. Un «{GUID}» sin «%» es un ObjectGUID de correlación: no se toca.
     """
     def i(**campos):
@@ -502,8 +503,8 @@ def test_el_4662_no_deja_el_guid_de_esquema_en_crudo():
 
     assert "DS-Replication-Get-Changes" in i(ObjectName="%{1131f6aa-9c07-11d1-f79f-00c04fc2dcd2}")
     sin_catalogar = i(ObjectName="%{c6faf700-bfe4-452a-a766-424f84c29583}")
-    assert "con GUID c6faf700-bfe4-452a-a766-424f84c29583 (no catalogado)" in sin_catalogar
-    assert "%{" not in sin_catalogar and "GUID no resuelto" not in sin_catalogar
+    assert "con GUID no resuelto (c6faf700-bfe4-452a-a766-424f84c29583)" in sin_catalogar
+    assert "%{" not in sin_catalogar and "no catalogad" not in sin_catalogar
     assert "CN=Policies,DC=X" in i(ObjectName="CN=Policies,DC=X")
     intacto = i(ObjectName="{c6faf700-bfe4-452a-a766-424f84c29583}")
     assert "{c6faf700-bfe4-452a-a766-424f84c29583}" in intacto
@@ -598,3 +599,149 @@ def test_el_dictamen_se_separa_de_su_etiqueta_en_un_unico_sitio():
     texto = rep["executive"]["risk_text"]
     assert texto == verdict_text(rep["executive"]["risk_verdict"])
     assert texto in re.sub(r"<[^>]+>", " ", render_html(rep))
+
+
+def test_la_quinta_no_presenta_los_4719_como_subconjunto_de_los_borrados():
+    """Regresión de un fallo que introdujo una corrección de estilo.
+
+    Al anteponer «De ellos,» para que la frase no empezara por cifra, la conclusión pasó a
+    afirmar que los eventos 4719 eran parte de los borrados 1102/104. Son conjuntos
+    distintos: el ancla no puede insinuar inclusión.
+    """
+    evs = [make_event(1102, 0, record_id=1, subject_name="CORP\\bob"),
+           make_event(4719, 10, record_id=2, subject_name="CORP\\DC1$",
+                      AuditPolicyChanges="%%8449"),
+           make_event(4719, 20, record_id=3, subject_name="CORP\\DC1$",
+                      AuditPolicyChanges="%%8449")]
+    rep = build_report(case(), ForensicAnalyzer().analyze_events(evs), generated_at=WHEN)
+    quinta = next(i for i in rep["conclusions"]["items"]
+                  if "borraron o manipularon" in i["proposition"])
+    assert "De ellos" not in quinta["basis"]
+    assert "Por separado" in quinta["basis"]
+    # Y la frase sigue sin empezar por cifra tras el punto.
+    assert not re.search(r"\. \d", quinta["basis"])
+
+
+def test_la_cronologia_declara_de_quien_es_la_severidad_que_muestra():
+    """Una misma fila salía «Informativo» en la Sección 8 y «Crítico» en 7.4, con las dos
+    columnas rotuladas «Severidad»: la primera es la del registro, la segunda la del hallazgo
+    que lo agrupa. Ahora la columna lo dice y una nota lo explica.
+    """
+    evs = [make_event(1102, 0, record_id=1, subject_name="CORP\\bob")]
+    rep = build_report(case(), ForensicAnalyzer().analyze_events(evs), generated_at=WHEN)
+    assert "apartado 7.4" in rep["timeline"]["severity_note"]
+    html = render_html(rep)
+    assert "Severidad del evento" in html and rep["timeline"]["severity_note"] in html
+
+
+def test_las_copias_incompletas_dicen_con_que_criterio_lo_son():
+    """La Sección 3 decía «Copia incompleta según su cabecera» y la 10 solo «N copias
+    incompletas». Quien cruzaba esa cifra con los archivos con huecos de EventRecordID de
+    AF-002 —otro criterio, otra cifra— creía que el informe se contradecía.
+    """
+    evs = [make_event(4624, 0, record_id=1, subject_name="CORP\\ana")]
+    # incomplete_copy es derivada: la cabecera declara más registros de los que hay.
+    stats = ParseStats(file_path="C:/E/a.evtx", records_seen=1, records_parsed=1,
+                       records_expected=9)
+    assert stats.incomplete_copy, "la fijación no reproduce una copia incompleta"
+    rep = build_report(case(), ForensicAnalyzer().analyze_events(evs, parse_stats=[stats]),
+                       generated_at=WHEN)
+    todo = render_html(rep)
+    assert "copia incompleta" in todo.lower()
+    # Donde se cuenten copias incompletas, debe constar con qué criterio lo son.
+    for m in re.finditer(r"copias? incompletas?", todo, re.I):
+        assert "según su cabecera" in todo[m.end():m.end() + 24], todo[m.start()-60:m.end()+40]
+
+
+def test_la_ficha_de_zerologon_abre_a_la_hora_que_la_ordena():
+    """El 5805 de NETLOGON puede preceder al 4742 —la ventana lo busca hacia atrás—, y es
+    entonces el primer registro del hallazgo, el que fija su posición en la cronología. La
+    ficha abría igualmente por el 4742, así que la hora de la fila y la primera frase de su
+    interpretación no coincidían.
+    """
+    evs = [make_event(5805, 0, record_id=1, computer="DC1", channel="System",
+                      provider="NETLOGON"),
+           make_event(4742, 135, record_id=2, computer="DC1", subject_sid="S-1-5-7",
+                      TargetUserName="HOST$"),
+           make_event(4624, 150, record_id=3, computer="DC1", TargetUserName="HOST$",
+                      IpAddress="10.0.0.66", LogonType="3")]
+    f = next(x for x in ForensicAnalyzer().analyze_events(evs).findings
+             if x.rule_id == "AD-004")
+    assert f.description.startswith(f"El {f.first_seen:%Y-%m-%d %H:%M:%S} UTC")
+    assert "NETLOGON 5805" in f.description.split(".")[0]
+    # Los hechos siguen en orden y la interpretación cierra el párrafo.
+    assert f.description.index("5805") < f.description.index("4742")
+    assert f.description.rstrip().endswith("(Zerologon, CVE-2020-1472).")
+
+
+def test_un_identificador_sin_traducir_se_escribe_siempre_igual():
+    """El informe mezclaba «no resuelto» y «no catalogado» para lo mismo, según el apartado.
+    Una sola forma, y la limitación solo cuando el caso la tiene.
+    """
+    from evtx_analyzer.core.audit_policy import subcategory_name
+    from evtx_analyzer.core.message_codes import schema_guid_name
+    from evtx_analyzer.core.models import describe_failure_code
+
+    for texto in (schema_guid_name("%{c6faf700-bfe4-452a-a766-424f84c29583}"),
+                  subcategory_name("{12345678-1234-1234-1234-123456789ABC}"),
+                  describe_failure_code("0xDEADBEEF")):
+        assert "no catalogad" not in texto, texto
+        assert "no resuelt" in texto, texto
+
+    # Con identificadores sin resolver: la limitación consta en §3.
+    con = build_report(case(), ForensicAnalyzer().analyze_events(
+        [make_event(4719, 0, record_id=1, subject_name="CORP\\DC1$",
+                    AuditPolicyChanges="%%8449", SubcategoryId="%%12544")]), generated_at=WHEN)
+    assert any("catálogo de traducción" in t for t in con["scope"]["limitations"])
+    # Sin ellos, no se declara una limitación que este caso no tiene.
+    sin = build_report(case(), ForensicAnalyzer().analyze_events(
+        [make_event(4624, 0, record_id=1, subject_name="CORP\\ana")]), generated_at=WHEN)
+    assert not any("catálogo de traducción" in t for t in sin["scope"]["limitations"])
+    # El alcance del catálogo, en cambio, se explica siempre en §6.
+    assert "no se consulta el esquema" in sin["methodology"]["catalog_scope"]
+
+
+def test_la_hora_local_de_la_cronologia_declara_su_desfase():
+    """La columna decía «Hora local» a secas, mientras el resto del informe y las fichas
+    llevan el desfase. Va en la cabecera: repetirlo en cada fila sería ruido.
+    """
+    rep = build_report(case(), ForensicAnalyzer().analyze_events(
+        [make_event(1102, 0, record_id=1, subject_name="CORP\\bob")]), generated_at=WHEN)
+    etiqueta = rep["timeline"]["utc_label"]
+    assert f"Hora local ({etiqueta})" in render_html(rep)
+
+
+def test_los_csv_llevan_un_manifiesto_que_los_identifica(tmp_path):
+    """Un CSV separado de su informe no decía de dónde salía.
+
+    El informe declara en §6 la versión que lo produjo —es lo que permite rehacer el
+    análisis—, pero el CSV es la pieza que acaba en una hoja de cálculo, y allí se perdía esa
+    referencia. El manifiesto la recupera, y de paso permite comprobar que las tablas no se
+    han tocado desde la emisión.
+    """
+    import csv as _csv
+    import hashlib
+    from pathlib import Path
+    from evtx_analyzer.reporting import export_csv
+
+    rep = build_report(case(), ForensicAnalyzer().analyze_events(
+        [make_event(1102, 0, record_id=1, subject_name="CORP\\bob")]), generated_at=WHEN)
+    archivos = export_csv(rep, tmp_path / "Informe.csv")
+    manifiesto = Path(archivos[-1].path)
+    assert manifiesto.name == "Informe_manifiesto.csv"
+
+    filas = list(_csv.DictReader(manifiesto.read_text(encoding="utf-8-sig").splitlines(),
+                                 delimiter=";"))
+    assert len(filas) == len(archivos) - 1, "debe listar las tablas y no incluirse a sí mismo"
+    assert not any("manifiesto" in f["file"] for f in filas)
+
+    for fila in filas:
+        destino = tmp_path / fila["file"]
+        assert destino.is_file()
+        # El hash publicado tiene que ser el del archivo: uno equivocado sería peor que ninguno.
+        assert hashlib.sha256(destino.read_bytes()).hexdigest() == fila["sha256"]
+        assert str(destino.stat().st_size) == fila["size_bytes"]
+        # Y cada fila se identifica sola, aunque se separe del resto.
+        assert fila["case_number"] == rep["meta"]["case_number"]
+        assert fila["tool_version"] == rep["meta"]["tool_version"]
+        assert fila["report_code"] == rep["meta"]["report_code"]

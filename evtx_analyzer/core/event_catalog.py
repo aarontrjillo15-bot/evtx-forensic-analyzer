@@ -225,16 +225,9 @@ if len(EVENT_CATALOG) != len(_DEFINITIONS):   # A′8: se comprueba también con
                     if sum(x.event_id == d.event_id for x in _DEFINITIONS) > 1})
     raise ValueError(f"Event ID duplicado en el catálogo: {_dups}")
 
-#: Conjuntos útiles para filtros rápidos en el parser.
-AUTH_EVENTS = frozenset({4624, 4625, 4634, 4647, 4648, 4672})
-ACCOUNT_EVENTS = frozenset({4720, 4722, 4724, 4726, 4728, 4732, 4738, 4742, 4765, 4766,
-                            4794})
 #: Altas y bajas en grupos (4728/4729 global, 4732/4733 local, 4756/4757 universal): su
 #: TargetSid es el GRUPO y la cuenta es el miembro (MemberSid/MemberName).
 GROUP_MEMBERSHIP_EVENTS = frozenset({4728, 4729, 4732, 4733, 4756, 4757})
-DIRECTORY_EVENTS = frozenset({4662, 5136, 4742, 4794})
-ANTIFORENSIC_EVENTS = frozenset({1102, 104, 4719})
-SERVICE_EVENTS = frozenset({4697, 7045})
 ALL_RELEVANT_IDS = frozenset(EVENT_CATALOG)
 
 

@@ -122,7 +122,7 @@ LOGON_FAILURE_CODES: dict[str, str] = {
 def describe_failure_code(code: Optional[str]) -> str:
     if not code:
         return ""
-    return LOGON_FAILURE_CODES.get(code.strip().lower(), f"Código no catalogado ({code})")
+    return LOGON_FAILURE_CODES.get(code.strip().lower(), f"código no resuelto ({code})")
 
 
 #: Niveles estándar de Windows Event Log (System/Level).

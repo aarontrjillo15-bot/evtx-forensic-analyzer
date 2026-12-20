@@ -503,7 +503,8 @@ localidad de emisión son **opcionales**: se registran al crear el caso (GUI o
   Los datos del registro siempre se escapan: un nombre de usuario malicioso no ejecuta código.
 * **PDF** nativo (ReportLab) con portada, índice con páginas y marcadores.
 * **JSON** con el modelo completo. **CSV** (`;`, UTF-8 con BOM para Excel) para hallazgos,
-  timeline, evidencias, integridad, custodia, cuentas, usuario activo y conclusiones.
+  timeline, evidencias, integridad, custodia, cuentas, usuario activo, conclusiones y tramos,
+  más un manifiesto con el caso, la versión de la herramienta y el SHA-256 de cada tabla.
 * Cada archivo generado queda en la cadena de custodia con su SHA-256 (`INFORME_GENERADO`).
   Los informes contienen datos del caso y **no se versionan** (`.gitignore`).
 

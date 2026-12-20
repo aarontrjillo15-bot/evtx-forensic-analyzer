@@ -77,11 +77,11 @@ def translate_audit_changes(value: str) -> str:
 
 def uncatalogued_subcategory(key: str) -> str:
     """Subcategoría cuyo GUID no está en ``AUDIT_SUBCATEGORIES`` (lote de cierre B2, 3)."""
-    return f"subcategoría {key} (no catalogada)"
+    return f"subcategoría {key} (no resuelta)"
 
 
 def subcategory_name(guid: str) -> str:
-    """Nombre de la subcategoría o «subcategoría <GUID> (no catalogada)»; nunca llaves ni
+    """Nombre de la subcategoría o «subcategoría <GUID> (no resuelta)»; nunca llaves ni
     la cadena cruda ``%{…}``. '' si el valor no contiene un GUID."""
     m = _GUID_RE.search(guid or "")
     if not m:
@@ -109,7 +109,7 @@ def parse_4719(data: dict[str, str]) -> AuditPolicyChange:
     La subcategoría se toma de ``SubcategoryGuid`` (tabla ``AUDIT_SUBCATEGORIES``). Si el
     evento solo trae ``SubcategoryId`` (un código de mensaje como ``%%12544``, que depende de
     las tablas de mensajes del sistema), no se adivina el nombre: se etiqueta como
-    ``"subcategoría no catalogada (SubcategoryId 12544)"``, para que el informe nunca
+    ``"subcategoría no resuelta (SubcategoryId 12544)"``, para que el informe nunca
     presente un número como si fuera un nombre ni un código ``%%`` sin traducir.
     """
     codes = _codes(data.get("AuditPolicyChanges", ""))
@@ -118,5 +118,5 @@ def parse_4719(data: dict[str, str]) -> AuditPolicyChange:
     sub = subcategory_name(data.get("SubcategoryGuid", ""))
     sub_id = (data.get("SubcategoryId") or "").strip()
     if not sub and sub_id and sub_id != "-":
-        sub = f"subcategoría no catalogada (SubcategoryId {sub_id.lstrip('%')})"
+        sub = f"subcategoría no resuelta (SubcategoryId {sub_id.lstrip('%')})"
     return AuditPolicyChange(sub, texts, removals)

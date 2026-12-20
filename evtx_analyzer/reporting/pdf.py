@@ -31,7 +31,7 @@ from reportlab.platypus.tableofcontents import TableOfContents
 
 from .exporters import ExportedFile, _done
 from ..core.text import fmt_int, plural
-from .model import OS_NOT_RECORDED, sentence_case
+from .model import OS_NOT_RECORDED, TIMELINE_SEVERITY_NOTE, sentence_case
 
 PAGE_W, PAGE_H = A4
 MARGIN_X = 16 * mm
@@ -655,6 +655,8 @@ class _Builder:
                     for l in m["libraries"]], (22, 14, 64))
         self.p(f'<b>{_t("Validación de la herramienta.")}</b> {_t(m["validation"])}',
                self.st.just, raw=True)
+        self.p(f'<b>{_t("Alcance del catálogo de traducción.")}</b> '
+               f'{_t(m["catalog_scope"])}', self.st.just, raw=True)
         self.table(("Archivo", "Leídos", "Procesados", "Errores", "Duración"),
                    [(p["file"], p["records_seen"], p["records_parsed"], p["records_failed"],
                      p["duration"]) for p in m["parse_stats"]], (40, 15, 15, 15, 15),
@@ -825,7 +827,9 @@ class _Builder:
                f'interpretación en lenguaje natural, el EventRecordID que permite localizarla en '
                f'la evidencia y el hallazgo al que pertenece. Se muestran {tl["shown"]} de '
                f'{tl["total"]}{extra}.', self.st.muted)
-        self.table(("Fecha y hora UTC", "Hora local", "ID", "Severidad", "Equipo / cuenta",
+        self.table(("Fecha y hora UTC", f'Hora local ({tl["utc_label"]})', "ID",
+                    "Severidad del evento",
+                    "Equipo / cuenta",
                     "Interpretación", "EventRecordID", "Hallazgo"),
                    [(self.cell(e["timestamp"][:19], self.st.mono),
                      self.cell(e["local"][:19], self.st.mono), e["event_id"],
@@ -839,6 +843,7 @@ class _Builder:
                      self.cell(e["findings"] or "—", self.st.mono)) for e in tl["events"]],
                    (10.5, 10.5, 6, 11.5, 12, 24.5, 15.5, 9.5), num_cols=(2,),
                    empty="No hay eventos con esa severidad.")
+        self.p(TIMELINE_SEVERITY_NOTE, self.st.muted)
 
     def s9(self, n, title):
         c = self.r["conclusions"]

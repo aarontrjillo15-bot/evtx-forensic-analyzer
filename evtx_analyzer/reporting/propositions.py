@@ -107,11 +107,6 @@ def rule_variant(f: Finding) -> str:
     return ""
 
 
-def rule_key(f: Finding) -> str:
-    variant = rule_variant(f)
-    return f"{f.rule_id}:{variant}" if variant else f.rule_id
-
-
 def proposition_of(f: Finding) -> Optional[str]:
     """Proposición a la que responde un hallazgo, o ``None`` (exento o bajo su umbral)."""
     variant = rule_variant(f)

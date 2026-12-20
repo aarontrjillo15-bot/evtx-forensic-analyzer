@@ -252,7 +252,7 @@ def test_numeric_subcategory_id_is_labelled_unresolved():
     from evtx_analyzer.core.audit_policy import parse_4719
     p = parse_4719({"AuditPolicyChanges": "%%8448", "SubcategoryId": "%%12544"})
     # Lote de cierre B2 (3): el texto ya no arrastra el código «%%» sin traducir.
-    assert p.subcategory == "subcategoría no catalogada (SubcategoryId 12544)"
+    assert p.subcategory == "subcategoría no resuelta (SubcategoryId 12544)"
     assert "%%" not in p.subcategory
 
 

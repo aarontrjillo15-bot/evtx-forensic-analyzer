@@ -119,7 +119,3 @@ def font(size: int = 13, weight: str = "normal"):
 def mono(size: int = 12):
     import customtkinter as ctk
     return ctk.CTkFont(family=MONO_FAMILY, size=size)
-
-
-def severity_color(sev: Severity):
-    return SEVERITY_COLORS.get(sev, TEXT_MUTED)

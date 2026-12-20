@@ -70,7 +70,7 @@ def test_clear_reference_plural():
 
 
 def test_no_template_or_message_code_leftovers_in_report():
-    # Lote de cierre B2 (3): también GUID no catalogados (subcategoría de 4719 y de esquema,
+    # Lote de cierre B2 (3): también GUID sin resolver (subcategoría de 4719 y de esquema,
     # con y sin «%») además de los catalogados del escenario.
     events = all_rules_fixture() + [
         make_event(4719, 900, record_id=901, SubjectUserName="zed", SubjectDomainName="CORP",
@@ -85,7 +85,7 @@ def test_no_template_or_message_code_leftovers_in_report():
     result = ForensicAnalyzer().analyze_events(events)
     assert {f.rule_id for f in result.findings} >= ALL_RULES
     evidence = [v for f in result.findings for v in f.evidence_fields.values()]
-    assert any("12345678-1234-1234-1234-123456789ABC (no catalogada)" in v for v in evidence)
+    assert any("12345678-1234-1234-1234-123456789ABC (no resuelta)" in v for v in evidence)
     assert any("22222222-2222-2222-2222-222222222222" in v for v in evidence)
     assert any("33333333-3333-3333-3333-333333333333" in v for v in evidence)
     report = build_report(case(), result, generated_at=WHEN)

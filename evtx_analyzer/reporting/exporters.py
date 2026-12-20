@@ -143,8 +143,34 @@ def csv_tables(report: dict) -> dict[str, tuple[Sequence[str], list[dict]]]:
     }
 
 
+#: Columnas del manifiesto de exportación.
+MANIFEST_COLUMNS = ("file", "sha256", "size_bytes", "report_code", "case_number", "case_name",
+                    "tool", "tool_version", "exported_at")
+
+
+def manifest_rows(report: dict, files: Sequence[ExportedFile]) -> list[dict]:
+    """Procedencia de cada archivo exportado: caso, herramienta, versión y hash.
+
+    Un CSV separado de su informe no dice de dónde salió. El informe declara en §6 qué versión
+    lo produjo —es lo que permite rehacer el análisis—, pero el CSV es la pieza que acaba en
+    una hoja de cálculo o en otra herramienta, y allí esa referencia se pierde. Cada fila se
+    repite completa a propósito: así una fila suelta sigue identificando su origen.
+    """
+    m = report["meta"]
+    return [{"file": f.path.name, "sha256": f.sha256, "size_bytes": f.size,
+             "report_code": m["report_code"], "case_number": m["case_number"],
+             "case_name": m["case_name"], "tool": m["tool"],
+             "tool_version": m["tool_version"], "exported_at": m["exported_at"]}
+            for f in files]
+
+
 def export_csv(report: dict, path: str | Path) -> list[ExportedFile]:
-    """Escribe una tabla por archivo: ``<base>_hallazgos.csv``, ``<base>_timeline.csv``..."""
+    """Escribe una tabla por archivo: ``<base>_hallazgos.csv``, ``<base>_timeline.csv``...
+
+    Cierra con ``<base>_manifiesto.csv``, que recoge el caso, la versión de la herramienta y el
+    SHA-256 de cada tabla. Se escribe el último porque las resume: no se incluye a sí mismo,
+    igual que un ``SHA256SUMS.txt`` no lista su propio hash.
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     base = path.with_suffix("")
@@ -153,4 +179,7 @@ def export_csv(report: dict, path: str | Path) -> list[ExportedFile]:
         target = base.parent / f"{base.name}_{name}.csv"
         _write_csv(target, columns, rows)
         out.append(_done("csv", target))
+    manifest = base.parent / f"{base.name}_manifiesto.csv"
+    _write_csv(manifest, MANIFEST_COLUMNS, manifest_rows(report, out))
+    out.append(_done("csv", manifest))
     return out

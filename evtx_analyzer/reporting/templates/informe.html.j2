@@ -282,6 +282,7 @@
     <tbody>{% for l in m.libraries %}<tr><td>{{ l.name }}</td><td class="mono">{{ l.version }}</td><td>{{ l.purpose }}</td></tr>{% endfor %}</tbody>
   </table></div>
   <p id="tool-validation"><b>Validación de la herramienta.</b> {{ m.validation }}</p>
+  <p><b>Alcance del catálogo de traducción.</b> {{ m.catalog_scope }}</p>
   <h3>6.4 Parámetros de detección</h3>
   <div class="table-wrap"><table>
     <thead><tr><th>Parámetro</th><th>Valor</th></tr></thead>
@@ -415,12 +416,13 @@
   <p class="muted">Correlación cronológica estricta de los eventos con severidad contextual «{{ timeline.min_severity }}» o superior y de todos los registros que respaldan un hallazgo.
     Cada fila indica la hora UTC y la hora local ({{ timeline.utc_label }}), su interpretación en lenguaje natural, el EventRecordID que permite localizarla en la evidencia y el hallazgo al que pertenece. Se muestran {{ timeline.shown }} de {{ timeline.total }}{% if timeline.truncated %}; la relación completa se entrega en el anexo CSV{% endif %}.</p>
   <div class="table-wrap"><table>
-    <thead><tr><th>Fecha y hora UTC</th><th>Hora local</th><th class="num">ID</th><th>Severidad</th><th>Equipo / cuenta</th><th>Interpretación</th><th class="num">EventRecordID</th><th>Hallazgo</th></tr></thead>
+    <thead><tr><th>Fecha y hora UTC</th><th>Hora local ({{ timeline.utc_label }})</th><th class="num">ID</th><th>Severidad del evento</th><th>Equipo / cuenta</th><th>Interpretación</th><th class="num">EventRecordID</th><th>Hallazgo</th></tr></thead>
     <tbody>{% for e in timeline.events %}<tr>
       <td class="nowrap mono">{{ e.timestamp[:19] }}</td><td class="nowrap mono">{{ e.local[:19] }}</td><td class="num">{{ e.event_id }}</td><td>{{ sev(e.severity, e.severity_label) }}</td>
       <td>{{ e.computer }}<br><span class="small">{{ e.user or e.user_note or "—" }}</span></td><td>{{ e.summary }}</td><td class="num">{{ e.record_id }}<br><span class="small">{{ e.source_file }}</span></td><td class="mono">{{ e.findings or "—" }}</td></tr>
     {% else %}<tr><td colspan="8" class="muted">No hay eventos con esa severidad.</td></tr>{% endfor %}</tbody>
   </table></div>
+  <p class="muted">{{ timeline.severity_note }}</p>
 </section>
 
 {# ---------------------------------------------------------------- 9 #}

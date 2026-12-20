@@ -29,7 +29,7 @@ from ..core.event_catalog import ALL_RELEVANT_IDS
 from ..core.evidence import EvidenceItem, InvalidEvidenceError, read_evtx_header
 from ..core.interpretation import is_system_account
 from ..core.models import EvtxEvent
-from .xml_normalizer import RecordParseError, normalize_record_xml
+from .xml_normalizer import normalize_record_xml
 
 #: (chunks_procesados, chunks_totales)
 ProgressCallback = Callable[[int, int], None]

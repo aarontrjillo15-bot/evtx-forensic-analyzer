@@ -42,8 +42,6 @@ from .sid_resolver import domain_sid_of
 #: mismo incidente y la retención por defecto de los registros de Windows no lo explica;
 #: los silencios más cortos dentro de un archivo los trata AF-003 con su propio umbral.
 COVERAGE_GAP_THRESHOLD = timedelta(days=180)
-#: Nombre histórico del mismo umbral (advertencia «brecha temporal»).
-MAX_FILE_GAP = COVERAGE_GAP_THRESHOLD
 
 CROSS_DOMAIN = "CROSS_DOMAIN"
 TIME_GAP = "TIME_GAP"

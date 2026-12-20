@@ -1807,18 +1807,31 @@ class ZerologonDetector(Detector):
                       and bare(e.target_user) == bare(target)]
             follow += [e for e in netlogon if ev.timestamp - window <= e.timestamp <= end
                        and e.computer.lower() == ev.computer.lower()]
-            desc = (f"El {ev.timestamp:%Y-%m-%d %H:%M:%S} UTC la cuenta de equipo '{target}' "
-                    f"de '{ev.computer or 'n/d'}' fue modificada (4742) por ANONYMOUS LOGON "
-                    f"(SID {_ANONYMOUS_SID}). Es el rastro del restablecimiento no autenticado "
-                    "de la contraseña de la cuenta de equipo de un controlador de dominio "
-                    "(Zerologon, CVE-2020-1472).")
-            for e in sorted(follow, key=lambda x: x.timestamp):
-                what = (f"inicio de sesión de '{target}' (4624, tipo "
+            # Los hechos se narran en orden cronológico estricto, incluido el 4742. El 5805 de
+            # NETLOGON puede preceder al 4742 —la ventana lo busca también hacia atrás—, y en
+            # ese caso la primera frase tiene que ser la suya: la hora que abre el relato es
+            # la misma que ordena el hallazgo en la cronología (la del primer registro que lo
+            # respalda), de modo que la ficha y la Sección 8 no se contradigan.
+            def consta(e) -> str:
+                if e.event_id != 4624:
+                    return "error de NETLOGON 5805"
+                return (f"inicio de sesión de '{target}' (4624, tipo "
                         f"{e.logon_type.value if e.logon_type else '?'}"
-                        f"{', desde ' + e.source_ip if e.source_ip else ''})"
-                        if e.event_id == 4624 else "error de NETLOGON 5805")
-                desc += (f" A las {e.timestamp:%H:%M:%S} UTC consta {what} "
-                         f"(registro #{e.record_id}).")
+                        f"{', desde ' + e.source_ip if e.source_ip else ''})")
+
+            frases = []
+            for e in sorted([*follow, ev], key=lambda x: (x.timestamp, x.record_id)):
+                cuando = (f"El {e.timestamp:%Y-%m-%d %H:%M:%S} UTC" if not frases
+                          else f"A las {e.timestamp:%H:%M:%S} UTC")
+                if e is ev:
+                    frases.append(f"{cuando} la cuenta de equipo '{target}' de "
+                                  f"'{ev.computer or 'n/d'}' fue modificada (4742) por "
+                                  f"ANONYMOUS LOGON (SID {_ANONYMOUS_SID}).")
+                else:
+                    frases.append(f"{cuando} consta {consta(e)} (registro #{e.record_id}).")
+            desc = (" ".join(frases) + " El 4742 es el rastro del restablecimiento no "
+                    "autenticado de la contraseña de la cuenta de equipo de un controlador de "
+                    "dominio (Zerologon, CVE-2020-1472).")
             findings.append(make_finding(
                 "AD-004", f"Posible Zerologon sobre {target or 'la cuenta de equipo'}", desc,
                 Severity.CRITICAL, EventCategory.PRIVILEGE, [ev, *follow],

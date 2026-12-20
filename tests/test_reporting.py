@@ -290,7 +290,8 @@ def test_csv_export(report, tmp_path):
     assert {f"informe_{n}.csv" for n in ("hallazgos", "timeline", "integridad", "evidencias",
                                           "custodia", "cuentas", "usuario_activo",
                                           "conclusiones",
-                                          "tramos")} == names   # A″3: CSV de tramos
+                                          "tramos",      # A″3: CSV de tramos
+                                          "manifiesto")} == names   # procedencia y hashes
     with (tmp_path / "informe_hallazgos.csv").open(encoding="utf-8-sig") as fh:
         rows = list(csv.DictReader(fh, delimiter=";"))
     assert len(rows) == len(report["analysis"]["findings"])

@@ -102,11 +102,6 @@ def is_suspicious_service(path: str) -> bool:
 SUSPICIOUS_SERVICE_KINDS = tuple(kind for _, kind in SUSPICIOUS_SERVICE_RULES)
 
 
-def suspicious_service_match(path: str) -> str:
-    """Fragmento de ``path`` que coincide con un patrón sospechoso ("" si ninguno)."""
-    return suspicious_service_hit(path)[0]
-
-
 def suspicious_service_hit(path: str) -> tuple[str, str]:
     """(fragmento coincidente, tipo de patrón) del primer patrón que coincide, o ("", "")."""
     for p, kind in SUSPICIOUS_SERVICE_RULES:
@@ -268,10 +263,10 @@ def _i4662(ev):
     obj = translate_message_codes(_field(ev, "ObjectName"))
     op = _field(ev, "OperationType")
     if obj.startswith(UNRESOLVED_GUID):
-        # La frase espera un nombre: con un GUID sin catalogar se redacta como tal, en vez de
-        # encajar «GUID no resuelto (…)» donde debería ir el nombre del objeto.
-        guid = obj[len(UNRESOLVED_GUID):].strip().strip("()")
-        what = f" con GUID {guid} (no catalogado)"
+        # La frase espera un nombre. Con un identificador sin resolver se antepone «con», que
+        # la hace gramatical sin inventar una segunda redacción: el literal que se imprime es
+        # el mismo que publica la tabla de valores observados y el resto del informe.
+        what = f" con {obj}"
     else:
         what = f" {obj}" if obj else ""
     how = f" (operación: {op})" if op else ""

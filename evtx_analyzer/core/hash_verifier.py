@@ -34,9 +34,6 @@ from .timeutils import from_iso, to_iso, utc_now
 #: Algoritmos obligatorios, en el orden en que se presentan en el informe.
 ALGORITHMS: tuple[str, ...] = ("md5", "sha1", "sha256")
 
-#: Algoritmo de referencia para dictaminar integridad.
-REFERENCE_ALGORITHM = "sha256"
-
 #: Tamaño de bloque de lectura (1 MiB): buen equilibrio entre E/S y memoria.
 DEFAULT_CHUNK_SIZE = 1024 * 1024
 

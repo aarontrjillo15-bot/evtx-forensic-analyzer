@@ -30,6 +30,7 @@ from ..analysis.stats import severity_breakdown, verdict_text
 from ..core.case_manager import Case, display_action
 from ..core.event_catalog import EVENT_CATALOG
 from ..core.hash_verifier import compare_records
+from ..core.message_codes import UNRESOLVED_CODE, UNRESOLVED_GUID
 from ..core.models import (EventCategory, EvtxEvent, Finding, LogonType, Severity,
                            display_name, evidence_key)
 from ..core.text import (capitalize_first, fmt_dec, fmt_int, fmt_pct, lista_legible, plural,
@@ -48,7 +49,6 @@ DEFAULT_REPORT_MODE = "pericial"
 
 #: Descripción neutra del medio por el que se recibieron las evidencias (editable).
 DEFAULT_ACQUISITION_MEDIUM = "copias de archivos recibidas en la ruta de ingesta registrada"
-REPORT_SUBJECT = "Análisis de registros de eventos de Windows (.evtx)"
 TOOL_NAME = "EVTX Forensic Analyzer"
 STANDARDS = ("ISO/IEC 27037:2012", "NIST SP 800-86")
 
@@ -818,8 +818,12 @@ def _collection_limits(result: AnalysisResult, case: Optional[Case]) -> list[str
     incomplete = sorted({display_name(p.file_path) for p in result.parse_stats
                          if p.incomplete_copy})
     if incomplete:
+        # «según su cabecera» es imprescindible: este recuento sale de la bandera de la
+        # cabecera EVTX, no de los huecos de EventRecordID que informa AF-002. Son dos
+        # criterios distintos y dan cifras distintas; sin el matiz, el lector que cruce esta
+        # frase con el hallazgo cree que el informe se contradice.
         reasons.append(f"{plural(len(incomplete), 'copia incompleta', 'copias incompletas')} "
-                       f"({lista_legible(incomplete, 4, cosa='archivo')})")
+                       f"según su cabecera ({lista_legible(incomplete, 4, cosa='archivo')})")
     filtered = sorted({display_name(p.file_path) for p in result.parse_stats
                        if p.looks_filtered}
                       | {e.file_name for e in (case.evidence if case else ())
@@ -1230,8 +1234,50 @@ def _case_limitations(case: Case, result: AnalysisResult, offset: int, filtered:
     # en su propio bloque, en HTML y en PDF, y el lector veía el mismo aviso dos veces en la
     # misma página. Lo que sí corresponde a este apartado es la *consecuencia para el análisis*
     # de cada aviso, redactada como limitación.
+    if _has_unresolved_identifiers(result):
+        out.append(CATALOG_SCOPE_LIMITATION)
     out.extend(_warning_limitations(warnings))
     return out
+
+
+#: Alcance del catálogo de traducción (§6) y limitación correspondiente (§3). La herramienta
+#: traduce códigos y GUID con una tabla embebida: no consulta el esquema de un Active
+#: Directory en vivo, así que lo que no esté en la tabla se publica con su valor literal.
+CATALOG_SCOPE_NOTE = (
+    "La traducción de códigos de mensaje (%%NNNN), GUID de esquema y GUID de subcategoría de "
+    "auditoría se realiza con un catálogo embebido en la herramienta; no se consulta el "
+    "esquema de un Active Directory en vivo ni la tabla de mensajes del equipo de origen. Un "
+    "identificador que no figure en ese catálogo se publica con su valor literal y la marca "
+    "«no resuelto», de modo que conserva su utilidad para correlacionar y reproducir el "
+    "análisis.")
+
+def _has_unresolved_identifiers(result: AnalysisResult) -> bool:
+    """¿Publica algún hallazgo un identificador que el catálogo embebido no tradujo?
+
+    La limitación solo se declara si el caso la tiene: una nota permanente sobre algo que no
+    ocurre en este informe sería ruido. El alcance general del catálogo se explica en §6.
+    """
+    marcas = (UNRESOLVED_CODE, UNRESOLVED_GUID, "no resuelta")
+    for f in result.findings:
+        textos = [f.description, *f.evidence_fields.values()]
+        if any(m in t for t in textos if t for m in marcas):
+            return True
+    return False
+
+
+CATALOG_SCOPE_LIMITATION = (
+    "Algunos identificadores de los eventos analizados no figuran en el catálogo de "
+    "traducción de la herramienta y constan con su valor literal y la marca «no resuelto» "
+    "(apartado 6). No afecta a los hechos registrados ni a su datación: solo a la etiqueta "
+    "legible del identificador.")
+
+
+#: Nota al pie de la Sección 8. La misma fila puede llevar una severidad aquí y otra en
+#: 7.4: esta es la del registro, aquella la del hallazgo que lo agrupa.
+TIMELINE_SEVERITY_NOTE = (
+    "La severidad de esta columna es la del registro en sí, tomada del catálogo del "
+    "Anexo B. La del hallazgo al que pertenece puede ser mayor, porque resulta de "
+    "correlacionar varios registros: figura en el apartado 7.4 y en su ficha técnica.")
 
 
 #: Consecuencia para el análisis de cada advertencia de la Sección 3. El aviso describe el
@@ -1386,6 +1432,7 @@ def _s6_methodology(result: AnalysisResult, opts: Optional["ReportOptions"] = No
         "presenta este informe pueden contrastarse de forma independiente con herramientas de "
         "referencia (p. ej. EvtxECmd o Chainsaw para los registros, y certutil, Get-FileHash "
         "o sha256sum para los hashes).")
+    env["catalog_scope"] = CATALOG_SCOPE_NOTE
     env["references"] = [
         "ISO/IEC 27037:2012. Directrices para la identificación, recolección, adquisición y "
         "preservación de evidencia digital.",
@@ -1611,6 +1658,7 @@ def _s8_timeline(result: AnalysisResult, min_severity: Severity, limit: int,
         events.append(row)
     return {
         "min_severity": min_severity.label,
+        "severity_note": TIMELINE_SEVERITY_NOTE,
         "utc_offset": offset,
         "utc_label": utc_label(offset),
         "total": len(selected),
@@ -1718,9 +1766,10 @@ def _answer(key: str, case: Case, result: AnalysisResult, integrity: dict, anti:
         grouped = (f", agrupados en {plural(groups, 'hallazgo')} AD-002"
                    if groups > 1 else "")
         additions = n4719 - n_removed
-        # El ancla «De ellos» evita que la frase arranque por una cifra, que en castellano
-        # formal se escribe con letra o se reordena.
-        added_txt = (f" De ellos, {plural(additions, 'evento')} 4719 solo "
+        # El ancla evita que la frase arranque por una cifra, pero NO puede ser «De ellos»:
+        # los 4719 no son un subconjunto de los borrados (1102/104) que menciona la frase
+        # anterior, sino un conjunto distinto. «Por separado» lo dice sin insinuar inclusión.
+        added_txt = (f" Por separado, {plural(additions, 'evento')} 4719 solo "
                      f"{plural_word(additions, 'añade', 'añaden')} auditoría (AD-002b) y no "
                      f"{plural_word(additions, 'reduce', 'reducen')} la visibilidad." if additions > 0 else "")
         if anti["log_clears"]:
@@ -1982,7 +2031,9 @@ def _sid_annex_note(result: AnalysisResult, rows: list[dict]) -> str:
             f"panel ({len(users)} en total). La columna «Usuario único» indica por qué el resto "
             "no cuenta.")
     if by_name:
-        text += (f" De ese conjunto, {plural(by_name, 'usuario')} del panel "
+        # El ancla nombra su referente: estos usuarios NO están entre los SID que lista el
+        # anexo —la propia frase lo dice—, así que un «de ese conjunto» la contradiría.
+        text += (f" Entre los usuarios del panel, {plural(by_name, 'usuario')} "
                  f"{plural_word(by_name, 'consta', 'constan')} solo por su nombre, sin SID "
                  f"registrado, y no {plural_word(by_name, 'figura', 'figuran')} en esta tabla.")
     return text
@@ -2141,7 +2192,3 @@ def build_report(case: Case, result: AnalysisResult, options: Optional[ReportOpt
         "recommendations": _s10_recommendations(result, generated_at, case),
         "annexes": _s11_annexes(result),
     }
-
-
-def section_titles(report: dict) -> Iterable[tuple[str, int, str]]:
-    return ((s["key"], s["number"], s["title"]) for s in report["meta"]["sections"])

@@ -175,12 +175,6 @@ class ForensicSummary:
         }
 
 
-def identified_accounts(events: Iterable[EvtxEvent], resolver: SidResolver,
-                        sessions: Iterable[LogonSession] = ()) -> list[str]:
-    """Nombres de los usuarios únicos (2.1): delega en :func:`identities.unique_users`."""
-    return unique_users(events, resolver, (x.user for x in sessions)).names
-
-
 def build_summary(timeline: Timeline, findings: Iterable[Finding] = (),
                   sessions: Iterable[LogonSession] = (),
                   resolver: Optional[SidResolver] = None) -> ForensicSummary:

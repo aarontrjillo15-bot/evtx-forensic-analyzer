@@ -60,8 +60,8 @@ def test_subcategory_guid_resolved_by_name_and_unknown_marked():
     assert subcategory_name("%{0cce9215-69ae-11d9-bed3-505054503030}") == "Logon"
     assert subcategory_name(PROC) == "Process Creation"
     unknown = subcategory_name("{12345678-1234-1234-1234-123456789abc}")
-    # Lote de cierre B2 (3): formato «subcategoría <GUID> (no catalogada)», sin llaves.
-    assert unknown == "subcategoría 12345678-1234-1234-1234-123456789ABC (no catalogada)"
+    # Lote de cierre B2 (3): formato «subcategoría <GUID> (no resuelta)», sin llaves.
+    assert unknown == "subcategoría 12345678-1234-1234-1234-123456789ABC (no resuelta)"
     assert "{" not in unknown and UNRESOLVED_GUID not in unknown
     change = parse_4719({"AuditPolicyChanges": "%%8449, %%8450", "SubcategoryGuid": SAM})
     assert change.subcategory == "SAM" and change.has_removal
