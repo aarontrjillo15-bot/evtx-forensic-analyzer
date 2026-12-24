@@ -33,8 +33,8 @@ from ..core.hash_verifier import compare_records
 from ..core.message_codes import UNRESOLVED_CODE, UNRESOLVED_GUID
 from ..core.models import (EventCategory, EvtxEvent, Finding, LogonType, Severity,
                            display_name, evidence_key)
-from ..core.text import (capitalize_first, fmt_dec, fmt_int, fmt_pct, lista_legible, plural,
-                         plural_word)
+from ..core.text import (capitalize_first, fmt_dec, fmt_int, fmt_pct, fmt_redondo,
+                         lista_legible, plural, plural_word, visible_controls)
 from .propositions import VERDICTS, findings_for, rules_for
 
 REPORT_TITLE = "Informe Técnico Pericial en Informática Forense"
@@ -171,25 +171,13 @@ def fmt_span(start: Optional[datetime], end: Optional[datetime]) -> str:
     if seg < 3600:
         return plural(round(seg / 60), "minuto")
     if seg < 86400:
-        return _redondo(seg / 3600, "hora")
+        return fmt_redondo(seg / 3600, "hora")
     dias = seg / 86400
     if dias < 10:                                  # pocos días: el decimal informa
-        return _redondo(dias, "día")
+        return fmt_redondo(dias, "día")
     if dias < 365:                                 # muchos: «364,6 días» solo sería ruido
         return plural(round(dias), "día")
-    return _redondo(dias / 365.25, "año")
-
-
-def _redondo(valor: float, unidad: str) -> str:
-    """``'3 horas'`` si la cifra es redonda, ``'3,4 horas'`` si no.
-
-    Evita el decimal inútil de «3,0 horas» y «1,0 años», y de paso la falta de concordancia
-    de «1 días» y «1 años».
-    """
-    entero = round(valor)
-    if abs(valor - entero) < 0.05:
-        return plural(entero, unidad)
-    return f"{fmt_dec(valor)} {plural_word(2, unidad)}"
+    return fmt_redondo(dias / 365.25, "año")
 
 
 def _pkg_version(name: str) -> str:
@@ -726,10 +714,10 @@ def _s9_antiforensics(case: Case, result: AnalysisResult) -> dict:
 RECOMMENDATION_FAMILIES: dict[str, tuple[str, ...]] = {
     "herramientas": ("TL-001", "MW-001"),
     "directorio": ("AD-001", "AD-003", "AD-004"),
-    "credenciales": ("BF-001", "BF-002", "BF-003"),
+    "credenciales": ("BF-001", "BF-002", "BF-003", "BF-004", "BF-005"),
     "cuentas": ("AC-001", "AC-002", "AC-003", "AC-004", "AC-005", "PR-001", "AN-002"),
-    "persistencia": ("PE-001", "PE-002", "PE-003", "PE-004"),
-    "antiforense": ("AF-001", "AF-002", "AF-003"),
+    "persistencia": ("PE-001", "PE-002", "PE-003", "PE-004", "PE-005"),
+    "antiforense": ("AF-001", "AF-002", "AF-003", "AF-004"),
     "auditoria": ("AD-002", "AD-002b"),
     "acceso_remoto": ("LM-001", "LM-002", "LM-003", "AN-001"),
 }
@@ -1236,8 +1224,22 @@ def _case_limitations(case: Case, result: AnalysisResult, offset: int, filtered:
     # de cada aviso, redactada como limitación.
     if _has_unresolved_identifiers(result):
         out.append(CATALOG_SCOPE_LIMITATION)
+    if case.custody_log:
+        out.append(CUSTODY_SCOPE_LIMITATION)
     out.extend(_warning_limitations(warnings))
     return out
+
+
+#: Alcance real de la bitácora de custodia (§3). La cadena SHA-256 detecta la alteración de
+#: cualquier entrada por separado —se comprueba el enlace, la secuencia y el hash propio—,
+#: pero vive en el mismo archivo del caso. Decirlo no debilita el informe: un dictamen que
+#: describe el alcance exacto de su propia garantía es más defendible que uno que la deja
+#: suponer. Lo que la cadena no es, un sellado de tiempo externo, se dice en una línea.
+CUSTODY_SCOPE_LIMITATION = (
+    "La bitácora de cadena de custodia se almacena junto al caso: su encadenamiento SHA-256 "
+    "detecta la alteración de cualquiera de sus entradas, pero no constituye un sellado de "
+    "tiempo externo, por lo que no acredita por sí sola la actuación de quien tenga acceso "
+    "de escritura al propio archivo del caso.")
 
 
 #: Alcance del catálogo de traducción (§6) y limitación correspondiente (§3). La herramienta
@@ -1772,14 +1774,33 @@ def _answer(key: str, case: Case, result: AnalysisResult, integrity: dict, anti:
         added_txt = (f" Por separado, {plural(additions, 'evento')} 4719 solo "
                      f"{plural_word(additions, 'añade', 'añaden')} auditoría (AD-002b) y no "
                      f"{plural_word(additions, 'reduce', 'reducen')} la visibilidad." if additions > 0 else "")
+        audit = (f" Además {plural_word(n_removed, 'consta', 'constan')} "
+                 f"{plural(n_removed, 'evento')} 4719 que "
+                 f"{plural_word(n_removed, 'retira', 'retiran')} auditoría{grouped}."
+                 if n_removed else "")
+        # AF-004: mover el reloj no borra registros, pero altera la hora con la que quedan
+        # escritos los posteriores, así que responde a «manipularon». Solo entran los de
+        # severidad Alta (los hizo una cuenta de usuario); el ajuste del propio sistema es
+        # rutina y no sostiene ninguna afirmación. Sin esta frase el informe podía responder
+        # «NO» a la vez que describía un cambio de hora deliberado: una contradicción.
+        relojes = by_rule["AF-004"]
+        reloj_txt = (f" Consta además {plural(len(relojes), 'cambio')} de la hora del sistema "
+                     f"{plural_word(len(relojes), 'atribuido', 'atribuidos')} a una cuenta de "
+                     "usuario, que desplaza la hora de los registros escritos después."
+                     if relojes else "")
         if anti["log_clears"]:
-            audit = (f" Además {plural_word(n_removed, 'consta', 'constan')} "
-                     f"{plural(n_removed, 'evento')} 4719 que "
-                     f"{plural_word(n_removed, 'retira', 'retiran')} auditoría{grouped}."
-                     if n_removed else "")
             return ("SÍ", f"Se {plural_word(anti['log_clears'], 'registró', 'registraron')} "
                           f"{plural(anti['log_clears'], 'evento')} de borrado del registro "
-                          f"(1102/104).{audit}{added_txt}", cite(("AF-001", "AD-002")))
+                          f"(1102/104).{audit}{reloj_txt}{added_txt}",
+                    cite(("AF-001", "AD-002", "AF-004")))
+        if relojes:
+            return ("SÍ", f"No constan eventos de borrado, pero se "
+                          f"{plural_word(len(relojes), 'registró', 'registraron')} "
+                          f"{plural(len(relojes), 'cambio')} de la hora del sistema "
+                          f"{plural_word(len(relojes), 'atribuido', 'atribuidos')} a una cuenta "
+                          "de usuario: la hora con la que quedaron escritos los registros "
+                          f"posteriores no es la real.{audit}{added_txt}",
+                    cite(("AF-004", "AD-002")))
         if n_removed:
             return ("INDICIOS", f"No hay eventos de borrado, pero se registraron "
                                 f"{plural(n_removed, 'evento')} 4719 que "
@@ -2147,7 +2168,7 @@ def build_report(case: Case, result: AnalysisResult, options: Optional[ReportOpt
     analysis = _s7_analysis(case, result, integrity, anti, offset)
     executive = _s5_executive(case, result, generated_at)
     executive["chronology"] = _chronology(result, offset)
-    return {
+    informe = {
         "meta": {
             "title": opts.title,
             "report_mode": opts.report_mode,
@@ -2192,3 +2213,20 @@ def build_report(case: Case, result: AnalysisResult, options: Optional[ReportOpt
         "recommendations": _s10_recommendations(result, generated_at, case),
         "annexes": _s11_annexes(result),
     }
+    # Punto único: lo que la evidencia aporta puede traer caracteres que no se ven pero
+    # cambian lo que se lee. Se neutralizan aquí, sobre el informe ya construido, para que
+    # las cuatro salidas —HTML, PDF, JSON y CSV— digan exactamente lo mismo.
+    return _visible(informe)
+
+
+def _visible(valor):
+    """Aplica :func:`visible_controls` a todas las cadenas del informe, en profundidad."""
+    if isinstance(valor, str):
+        return visible_controls(valor)
+    if isinstance(valor, dict):
+        return {k: _visible(v) for k, v in valor.items()}
+    if isinstance(valor, list):
+        return [_visible(v) for v in valor]
+    if isinstance(valor, tuple):
+        return tuple(_visible(v) for v in valor)
+    return valor

@@ -13,16 +13,20 @@ ID          Detección                                               MITRE
 BF-001      Fuerza bruta (N fallos 4625 / X min a una cuenta)       T1110.001
 BF-002      Password spraying (una IP, muchas cuentas)               T1110.003
 BF-003      Acceso exitoso tras fuerza bruta (posible compromiso)   T1110 / T1078
+BF-004      Kerberoasting (4769 con cifrado débil, N servicios)     T1558.003
+BF-005      AS-REP roasting (4768 sin preautenticación)             T1558.004
 LM-001      Accesos RDP (4624 tipo 10)                              T1021.001
 LM-002      Accesos de red (4624 tipo 3) y posible Pass-the-Hash    T1021 / T1550.002
 LM-003      Credenciales explícitas (4648) hacia otros equipos      T1021
 AF-001      Borrado de registros (1102 / 104)                       T1070.001
 AF-002      Saltos en EventRecordID por archivo/canal/equipo        T1070 (*)
 AF-003      Periodos prolongados sin eventos                        -
+AF-004      Hora del sistema modificada (4616)                      T1070.006
 PE-001      Servicio sospechoso instalado (4697 / 7045)             T1543.003 / T1569.002
 PE-002      Servicios instalados (inventario)                       T1543.003
 PE-003      Tarea programada actualizada (4702)                     T1053.005
 PE-004      Tarea programada creada (4698)                          T1053.005
+PE-005      Persistencia en el registro (Sysmon 12/13)              T1547.001 (**)
 PR-001      Alta en grupo privilegiado (4728 / 4732)                T1098
 AC-001      Cuenta creada (4720) / cuenta puerta trasera            T1136.001
 AC-002      Cuenta eliminada (4726) / cuenta temporal               T1531
@@ -42,6 +46,9 @@ TL-001      Herramientas de ataque (Sysmon 1/10, 4688)              T1003 / T156
 
 (*) AF-002 solo se mapea a T1070 si hay un vaciado (1102/104) del mismo canal en la
 ventana del salto; en exportaciones filtradas se degrada a Informativo.
+
+(**) PE-005 mapea a la técnica de la ubicación escrita: T1547.001 (claves Run),
+T1546.012 (IFEO), T1547.004 (Winlogon) o T1546.010 (AppInit_DLLs).
 """
 
 from __future__ import annotations
@@ -52,7 +59,7 @@ import re
 from abc import ABC, abstractmethod
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Callable, Iterable, Optional, Sequence
 
 from ..core.interpretation import (
@@ -68,8 +75,9 @@ from ..core.message_codes import (schema_guid_name, translate_message_codes,
 from ..core.task_xml import parse_task_content, task_changes
 from ..core.models import (EventCategory, EvtxEvent, Finding, LogonType, Severity,
                            display_name, evidence_key)
-from ..core.text import (capitalize_first, fmt_dec, fmt_int, fmt_pct, lista_legible, plural,
-                        plural_word)
+from ..core.text import (capitalize_first, fmt_dec, fmt_int, fmt_pct, fmt_redondo,
+                        lista_legible, plural, plural_word)
+from ..parser.xml_normalizer import parse_timestamp
 from .contamination import GAP_INVARIANT_BROKEN, RECORD_COUNT_MISMATCH, AnalysisWarning
 from .record_gaps import GAP_ANNEX_REFERENCE, GapInvariantError, record_id_gaps
 from .sid_resolver import SidResolver
@@ -121,6 +129,14 @@ class DetectionConfig:
          "LogonHours", "SamAccountName", "UserPrincipalName", "AccountExpires",
          "DnsHostName", "HomeDirectory", "ProfilePath"})
     account_change_info_attrs: frozenset[str] = frozenset({"PasswordLastSet"})
+    #: AF-004: un 4616 que mueve el reloj menos que esto es deriva de sincronización
+    #: (w32time corrige milisegundos o segundos), no una manipulación.
+    time_change_tolerance: timedelta = timedelta(minutes=5)
+    #: BF-004: tickets de servicio distintos con cifrado débil pedidos por una misma cuenta
+    #: dentro de la ventana para considerarlo Kerberoasting. Pedir uno es normal; pedir
+    #: muchos de golpe y en RC4 es el barrido previo al descifrado fuera de línea.
+    kerberoast_min_services: int = 4
+    kerberoast_window: timedelta = timedelta(minutes=30)
     #: 2.4: dos hallazgos con la misma clave (regla, subtipo, equipo, cuenta) cuya
     #: separación no supera esta ventana describen el mismo hecho y se fusionan.
     finding_dedup_window: timedelta = timedelta(minutes=5)
@@ -334,6 +350,44 @@ def _fmt(td: timedelta) -> str:
     return f"{minutes} min" if minutes < 120 else f"{fmt_dec(minutes / 60)} h"
 
 
+#: AF-004: cuentas bajo las que el propio Windows ajusta el reloj (arranque, w32time).
+#: Un cambio hecho por ellas es rutina; hecho por una cuenta de usuario, no. Las cuentas de
+#: equipo (terminadas en «$») cuentan también como rutina: son las que usan la sincronización
+#: del dominio y los agentes del hipervisor —vmtoolsd ajusta el reloj al reanudar una máquina
+#: virtual, y un salto de días así es normal en material de laboratorio—. El hallazgo se emite
+#: igual, porque el eje temporal queda desplazado, pero en severidad Media: avisa del desfase
+#: sin afirmar que alguien manipuló el registro.
+_SYSTEM_ACCOUNTS = frozenset({"system", "local service", "network service"})
+
+
+def _routine_clock_actor(actor: str) -> bool:
+    return bare(actor) in _SYSTEM_ACCOUNTS or actor.rstrip().endswith("$")
+
+
+def _parse_time_field(ev: EvtxEvent, name: str) -> Optional[datetime]:
+    """Marca de tiempo de un campo de 4616, o ``None`` si no se puede leer.
+
+    Usa el mismo lector de marcas que el parser (``parse_timestamp``) en vez de uno
+    propio: aquella acepta los dos formatos que escribe Windows —con «T» y «Z», o con
+    espacio y desfase— y devuelve el instante **con zona horaria**, normalizado a UTC.
+    Una implementación aparte descartaba el desfase, de modo que dos marcas escritas en
+    husos distintos habrían dado una diferencia equivocada, y mezclar aquí un datetime
+    ingenuo con los de la timeline, que sí la llevan, es un TypeError esperando turno.
+    """
+    return parse_timestamp(ev.get_field(name) or "")
+
+
+def _time_shift(ev: EvtxEvent) -> Optional[timedelta]:
+    """Cuánto movió el reloj un 4616 (positivo = se adelantó), o ``None``."""
+    antes, despues = _parse_time_field(ev, "PreviousTime"), _parse_time_field(ev, "NewTime")
+    return None if antes is None or despues is None else despues - antes
+
+
+def _hora(ev: EvtxEvent, name: str) -> str:
+    marca = _parse_time_field(ev, name)
+    return f"{marca:%Y-%m-%d %H:%M:%S}" if marca else "no consta"
+
+
 # ---------------------------------------------------------------------------
 # Detectores
 # ---------------------------------------------------------------------------
@@ -425,7 +479,10 @@ class PasswordSprayDetector(Detector):
     def detect(self, ctx: DetectionContext) -> list[Finding]:
         cfg = ctx.config
         by_origin: dict[str, list[EvtxEvent]] = defaultdict(list)
-        for ev in ctx.timeline.filter(event_ids=[4625]):
+        # 4771 es el fallo de preautenticación de Kerberos: un rociado contra un controlador
+        # de dominio deja 4771, no 4625, así que mirar solo 4625 dejaba ciega a la regla
+        # precisamente en el objetivo más probable.
+        for ev in ctx.timeline.filter(event_ids=[4625, 4771]):
             origin = ev.source_ip or ev.workstation
             if origin:
                 by_origin[origin].append(ev)
@@ -448,18 +505,140 @@ class PasswordSprayDetector(Detector):
                          f"{plural_word(len(hits), 'exitoso')} desde el mismo "
                          f"origen para: {lista_legible(sorted({h.target_user for h in hits}))}."
                          if hits else "")
+                kerberos = sum(1 for e in burst if e.event_id == 4771)
+                protocolo = ""
+                if kerberos and kerberos < len(burst):
+                    protocolo = (f" De los intentos, {kerberos} fueron contra Kerberos (4771) "
+                                 f"y {len(burst) - kerberos} contra NTLM o cuentas locales "
+                                 "(4625).")
+                elif kerberos:
+                    protocolo = " Todos los intentos fueron contra Kerberos (4771)."
                 findings.append(make_finding(
                     "BF-002", f"Password spraying desde {origin}",
                     f"El origen {origin} falló la autenticación contra {len(accounts)} cuentas "
                     f"distintas ({len(burst)} intentos) entre {burst[0].timestamp:%Y-%m-%d %H:%M} "
-                    f"y {burst[-1].timestamp:%H:%M} UTC.{extra}",
+                    f"y {burst[-1].timestamp:%H:%M} UTC.{protocolo}{extra}",
                     severity, EventCategory.AUTHENTICATION, [*burst, *hits],
                     users=accounts, ips=[origin] if "." in origin or ":" in origin else [],
                     mitre="T1110.003 - Password Spraying",
                     recommendation="Bloquear el origen, forzar cambio de contraseña en las cuentas "
                     "objetivo y habilitar MFA.", accounts=len(accounts), attempts=len(burst),
                     evidence=("IpAddress", "WorkstationName", "TargetUserName", "SubStatus",
-                              "LogonType")))
+                              "LogonType", "FailureCode")))
+        return findings
+
+
+#: BF-004: cifrados que permiten descifrar un ticket fuera de línea a velocidad útil.
+#: RC4-HMAC (0x17) es el que piden las herramientas de Kerberoasting; DES está obsoleto.
+_WEAK_TICKET_ENCRYPTION = {0x1: "DES-CBC-CRC", 0x3: "DES-CBC-MD5",
+                           0x17: "RC4-HMAC", 0x18: "RC4-HMAC-EXP"}
+
+
+def _ticket_encryption(ev: EvtxEvent) -> Optional[int]:
+    crudo = (ev.get_field("TicketEncryptionType") or "").strip()
+    try:
+        return int(crudo, 16) if crudo.lower().startswith("0x") else int(crudo)
+    except ValueError:
+        return None
+
+
+class KerberoastDetector(Detector):
+    """BF-004: barrido de tickets de servicio con cifrado débil (Kerberoasting).
+
+    Pedir un ticket de servicio es la operación más corriente de un dominio, así que la
+    regla no se apoya en el hecho de pedirlo sino en la combinación de tres cosas: muchos
+    servicios distintos, en poco tiempo y en un cifrado que se puede romper fuera de línea.
+    Se excluyen las cuentas de equipo (terminadas en ``$``) y ``krbtgt`` como servicio
+    porque sus tickets son tráfico normal del dominio y no se descifran para robar nada.
+    """
+
+    rule_id = "BF-004"
+    name = "Kerberoasting"
+
+    def detect(self, ctx: DetectionContext) -> list[Finding]:
+        cfg = ctx.config
+        por_cuenta: dict[str, list[EvtxEvent]] = defaultdict(list)
+        for ev in ctx.timeline.filter(event_ids=[4769]):
+            cifrado = _ticket_encryption(ev)
+            if cifrado not in _WEAK_TICKET_ENCRYPTION:
+                continue
+            servicio = (ev.get_field("ServiceName") or "").strip()
+            if not servicio or servicio.endswith("$") or bare(servicio) == "krbtgt":
+                continue
+            if ev.target_user:
+                por_cuenta[ev.target_user].append(ev)
+        findings = []
+        for cuenta, evs in sorted(por_cuenta.items()):
+            for rafaga in _clusters(evs, cfg.kerberoast_window):
+                servicios = sorted({(e.get_field("ServiceName") or "").strip()
+                                    for e in rafaga} - {""})
+                if len(servicios) < cfg.kerberoast_min_services:
+                    continue
+                cifrados = sorted({_WEAK_TICKET_ENCRYPTION[_ticket_encryption(e)]
+                                   for e in rafaga})
+                origenes = sorted({e.source_ip for e in rafaga if e.source_ip})
+                findings.append(make_finding(
+                    "BF-004", f"Posible Kerberoasting desde la cuenta '{cuenta}'",
+                    f"La cuenta '{cuenta}' solicitó tickets de servicio para "
+                    f"{plural(len(servicios), 'servicio')} {plural_word(len(servicios), 'distinto')} "
+                    f"entre {rafaga[0].timestamp:%Y-%m-%d %H:%M} y "
+                    f"{rafaga[-1].timestamp:%H:%M} UTC, con cifrado "
+                    f"{lista_legible(cifrados)}. Un cifrado débil permite descifrar el ticket "
+                    "fuera de línea y obtener así la contraseña de la cuenta de servicio, sin "
+                    "volver a tocar el dominio. Los servicios fueron: "
+                    f"{lista_legible(servicios)}.",
+                    Severity.HIGH, EventCategory.AUTHENTICATION, list(rafaga),
+                    users=[cuenta], ips=origenes,
+                    mitre="T1558.003 - Kerberoasting",
+                    recommendation="Revisar las cuentas de servicio alcanzadas: contraseñas "
+                    "largas y aleatorias, cifrado AES y, donde sea posible, cuentas de servicio "
+                    "administradas por el grupo (gMSA).",
+                    services=len(servicios),
+                    evidence=("TargetUserName", "ServiceName", "TicketEncryptionType",
+                              "IpAddress")))
+        return findings
+
+
+class AsRepRoastDetector(Detector):
+    """BF-005: TGT pedido para una cuenta sin preautenticación (AS-REP roasting).
+
+    A diferencia de BF-004 esto no es un barrido sino una propiedad de la cuenta: si no
+    exige preautenticación, cualquiera puede pedir su TGT e intentar descifrarlo sin
+    autenticarse antes. Basta un evento, y por eso la regla no necesita umbral.
+    """
+
+    rule_id = "BF-005"
+    name = "AS-REP roasting"
+
+    def detect(self, ctx: DetectionContext) -> list[Finding]:
+        por_cuenta: dict[str, list[EvtxEvent]] = defaultdict(list)
+        for ev in ctx.timeline.filter(event_ids=[4768]):
+            if (ev.get_field("PreAuthType") or "").strip() != "0":
+                continue
+            cuenta = ev.target_user
+            if cuenta and not cuenta.endswith("$"):
+                por_cuenta[cuenta].append(ev)
+        findings = []
+        for cuenta, evs in sorted(por_cuenta.items()):
+            evs.sort(key=lambda e: (e.timestamp, e.record_id))
+            origenes = sorted({e.source_ip for e in evs if e.source_ip})
+            desde = (f" desde {lista_legible(origenes)}" if origenes else "")
+            findings.append(make_finding(
+                "BF-005", f"TGT sin preautenticación para '{cuenta}'",
+                f"Se {'solicitó' if len(evs) == 1 else 'solicitaron'} "
+                f"{plural(len(evs), 'ticket')} de concesión de tickets (TGT) "
+                f"para la cuenta '{cuenta}' sin preautenticación de Kerberos "
+                f"(PreAuthType 0){desde}, "
+                f"{'el' if len(evs) == 1 else 'el primero el'} "
+                f"{evs[0].timestamp:%Y-%m-%d %H:%M:%S} UTC. Una cuenta que no exige "
+                "preautenticación entrega una parte cifrada con su contraseña a quien se la "
+                "pida, sin autenticarse antes: esa parte se descifra fuera de línea.",
+                Severity.HIGH, EventCategory.AUTHENTICATION, evs, users=[cuenta],
+                ips=origenes, mitre="T1558.004 - AS-REP Roasting",
+                recommendation="Quitar el atributo «no requerir preautenticación Kerberos» de "
+                "la cuenta y cambiar su contraseña, ya que puede haberse descifrado.",
+                evidence=("TargetUserName", "TargetDomainName", "PreAuthType", "IpAddress",
+                          "ServiceName")))
         return findings
 
 
@@ -945,6 +1124,59 @@ def _cleared_channel(ev: EvtxEvent) -> str:
     return ev.get_field("Channel") or ev.channel or ""
 
 
+class SystemTimeChangeDetector(Detector):
+    """AF-004: la hora del sistema se movió (4616).
+
+    Es la única regla cuyo hallazgo pone en entredicho al resto del informe: si el reloj
+    cambió, las marcas de tiempo posteriores no están en la misma escala que las
+    anteriores, y toda correlación por ventana —incluidas las de esta herramienta— mide
+    sobre un eje desplazado. Por eso el texto lo dice explícitamente.
+
+    Windows emite 4616 de forma legítima al arrancar y al sincronizar con un servidor de
+    hora, así que un salto menor que ``time_change_tolerance`` se descarta por deriva.
+    """
+
+    rule_id = "AF-004"
+    name = "Cambio de hora del sistema"
+
+    def detect(self, ctx: DetectionContext) -> list[Finding]:
+        findings = []
+        for ev in ctx.timeline.filter(event_ids=[4616]):
+            salto = _time_shift(ev)
+            if salto is not None and abs(salto) < ctx.config.time_change_tolerance:
+                continue        # sincronización horaria normal, no manipulación
+            actor = ev.get_field("SubjectUserName") or ctx.resolver.resolve(ev.user_sid)
+            dominio = ev.get_field("SubjectDomainName")
+            actor = f"{dominio}\\{actor}" if dominio and actor else (actor or "desconocido")
+            proceso = ev.get_field("ProcessName") or ""
+            del_sistema = _routine_clock_actor(actor)
+            if salto is None:
+                magnitud = ("El registro no conserva ambas marcas, por lo que la magnitud "
+                            "del salto no consta.")
+            else:
+                sentido = "adelantó" if salto.total_seconds() > 0 else "atrasó"
+                horas = abs(salto).total_seconds() / 3600
+                magnitud = (f"El reloj se {sentido} "
+                            f"{fmt_redondo(horas, 'hora') if horas >= 1 else _fmt(abs(salto))} "
+                            f"(de {_hora(ev, 'PreviousTime')} a {_hora(ev, 'NewTime')} UTC).")
+            findings.append(make_finding(
+                "AF-004", f"Hora del sistema modificada en {ev.computer or 'equipo no consta'}",
+                f"El {ev.timestamp:%Y-%m-%d %H:%M:%S} UTC la cuenta '{actor}' cambió la hora "
+                f"del sistema{f' mediante {proceso}' if proceso else ''}. {magnitud} "
+                "Las marcas de tiempo anteriores y posteriores a este punto no son "
+                "directamente comparables: la cronología del informe y las ventanas de "
+                "correlación de las demás reglas miden sobre un eje desplazado.",
+                Severity.MEDIUM if del_sistema else Severity.HIGH,
+                EventCategory.ANTI_FORENSICS, [ev], users=[actor],
+                mitre="T1070.006 - Timestomp",
+                recommendation="Contrastar la cronología con una fuente de hora independiente "
+                "(registros del servidor de hora, de otro equipo o del SIEM) antes de datar los "
+                "hechos posteriores a este cambio.",
+                evidence=("SubjectUserName", "SubjectDomainName", "ProcessName",
+                          "PreviousTime", "NewTime")))
+        return findings
+
+
 class ServiceInstallDetector(Detector):
     """PE-001 / PE-002: instalación de servicios."""
 
@@ -1012,6 +1244,91 @@ def _periodic_interval(evs: Sequence[EvtxEvent], tolerance: float) -> Optional[f
     if mean <= 0 or any(abs(d - mean) > tolerance * mean for d in deltas):
         return None
     return mean
+
+
+#: PE-005: ubicaciones del registro cuya escritura ejecuta algo en cada arranque o inicio
+#: de sesión. Cada patrón se compara en minúsculas contra TargetObject (Sysmon 12/13).
+#: La lista es corta a propósito: son las ubicaciones cuyo solo nombre ya sostiene la
+#: afirmación «esto se ejecuta solo», sin tener que razonar sobre el contenido.
+_PERSISTENCE_KEYS: tuple[tuple[str, str, str], ...] = (
+    ("\\currentversion\\run", "arranque automático (Run)", "T1547.001 - Registry Run Keys"),
+    ("\\currentversion\\runonce", "arranque automático (RunOnce)",
+     "T1547.001 - Registry Run Keys"),
+    ("\\currentversion\\runservices", "arranque automático de servicios (RunServices)",
+     "T1547.001 - Registry Run Keys"),
+    ("\\policies\\explorer\\run", "arranque automático por directiva",
+     "T1547.001 - Registry Run Keys"),
+    ("\\image file execution options\\", "secuestro por opciones de ejecución (IFEO)",
+     "T1546.012 - Image File Execution Options Injection"),
+    ("\\winlogon\\shell", "shell de inicio de sesión (Winlogon)",
+     "T1547.004 - Winlogon Helper DLL"),
+    ("\\winlogon\\userinit", "proceso de inicio de sesión (Userinit)",
+     "T1547.004 - Winlogon Helper DLL"),
+    ("\\winlogon\\notify", "notificación de inicio de sesión (Winlogon)",
+     "T1547.004 - Winlogon Helper DLL"),
+    ("\\windows\\appinit_dlls", "carga de DLL en todo proceso (AppInit_DLLs)",
+     "T1546.010 - AppInit DLLs"),
+    ("\\user shell folders", "redirección de la carpeta de inicio",
+     "T1547.001 - Registry Run Keys"),
+)
+
+
+class RegistryPersistenceDetector(Detector):
+    """PE-005: escritura en una clave del registro que ejecuta algo por sí sola.
+
+    Completa a PE-001 (servicios) y PE-003/PE-004 (tareas programadas): hasta ahora la
+    persistencia solo se veía si pasaba por el gestor de servicios o el programador de
+    tareas, y la vía más usada —una clave Run— no dejaba hallazgo aunque Sysmon la
+    registrara.
+
+    La regla se limita a ubicaciones cuya función es ejecutar algo automáticamente, así
+    que el hallazgo afirma solo lo que consta: que se escribió ahí y qué se escribió. No
+    juzga si el programa es malicioso, porque el registro no contiene esa información.
+    """
+
+    rule_id = "PE-005"
+    name = "Persistencia en el registro"
+
+    def detect(self, ctx: DetectionContext) -> list[Finding]:
+        findings = []
+        for ev in ctx.timeline.filter(event_ids=[12, 13]):
+            objetivo = (ev.get_field("TargetObject") or "").strip()
+            if not objetivo:
+                continue
+            bajo = objetivo.lower()
+            coincidencia = next((c for c in _PERSISTENCE_KEYS if c[0] in bajo), None)
+            if coincidencia is None:
+                continue
+            _, que_es, mitre = coincidencia
+            # Sysmon 12 distingue creación y borrado en EventType; 13 trae el valor escrito.
+            tipo = (ev.get_field("EventType") or "").strip()
+            detalles = (ev.get_field("Details") or "").strip()
+            autor = (ev.get_field("Image") or "").strip()
+            if ev.event_id == 13:
+                accion = "estableció el valor"
+            elif tipo.lower() == "deletevalue":
+                accion = "eliminó la clave"
+            else:
+                accion = "creó la clave"
+            # Sin f-string anidada con las mismas comillas: PEP 701 exige Python 3.12 y el
+            # paquete declara >=3.10 (lo comprueba test_r5a3).
+            quien = f"el proceso {autor} " if autor else "un proceso "
+            valor = f"El valor escrito fue «{detalles}». " if detalles else ""
+            findings.append(make_finding(
+                "PE-005", f"Escritura en clave de persistencia: {que_es}",
+                f"El {ev.timestamp:%Y-%m-%d %H:%M:%S} UTC "
+                f"{quien}{accion} "
+                f"«{objetivo}», que corresponde a {que_es}. {valor}"
+                "Lo que quede en esta ubicación se ejecuta sin intervención del usuario, por "
+                "lo que es una vía de persistencia; el registro no dice si el programa "
+                "referido es legítimo.",
+                Severity.HIGH, EventCategory.PERSISTENCE, [ev], mitre=mitre,
+                recommendation="Comprobar qué programa referencia la clave y si su instalación "
+                "estaba autorizada, contrastando con el inventario de software del equipo.",
+                registry_key=objetivo,
+                evidence=("TargetObject", "Details", "Image", "EventType"),
+                evidence_values={"Ubicación": que_es}))
+        return findings
 
 
 class ScheduledTaskUpdateDetector(Detector):
@@ -2197,9 +2514,12 @@ def _access_rights(mask: Optional[int]) -> list[str]:
 
 
 DEFAULT_DETECTORS: tuple[Callable[[], Detector], ...] = (
-    BruteForceDetector, PasswordSprayDetector, RemoteLogonDetector,
+    BruteForceDetector, PasswordSprayDetector, KerberoastDetector, AsRepRoastDetector,
+    RemoteLogonDetector,
     ExplicitCredentialsDetector, LogClearedDetector, LogGapDetector,
-    ServiceInstallDetector, ScheduledTaskUpdateDetector, ScheduledTaskCreateDetector,
+    SystemTimeChangeDetector,
+    ServiceInstallDetector, RegistryPersistenceDetector,
+    ScheduledTaskUpdateDetector, ScheduledTaskCreateDetector,
     PrivilegedGroupDetector, AccountLifecycleDetector,
     OffHoursLogonDetector, RenamedAccountDetector, DsrmPasswordDetector,
     AuditPolicyChangeDetector, DirectoryAbuseDetector, ZerologonDetector,

@@ -1,5 +1,3 @@
-from datetime import timedelta
-
 import pytest
 
 from evtx_analyzer.analysis.detectors import (

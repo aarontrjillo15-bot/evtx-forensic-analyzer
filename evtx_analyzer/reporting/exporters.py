@@ -96,13 +96,44 @@ def export_json(report: dict, path: str | Path) -> ExportedFile:
     return _done("json", path)
 
 
+#: Caracteres con los que una hoja de cálculo entiende que la celda es una fórmula.
+#: El tabulador y el retorno no lo son por sí solos: la hoja los descarta y evalúa lo que
+#: venga detrás, así que «\t=cmd» es tan peligroso como «=cmd» y por eso se miran aparte.
+_CSV_FORMULA = ("=", "+", "@")
+_CSV_IGNORADOS = " \t\r\n"
+
+
+def csv_safe(value):
+    """Impide que una hoja de cálculo ejecute el contenido de una celda.
+
+    Los valores del informe vienen de la evidencia, así que los elige quien produjo los
+    eventos: una cuenta llamada ``=HYPERLINK("http://malo";"pulsa")`` se evalúa al abrir
+    el CSV en Excel o LibreOffice. Además de la ejecución, el problema pericial es que la
+    celda mostraría el **resultado** de la fórmula y no el nombre real de la cuenta: la
+    tabla del perito enseñaría un valor que no está en la evidencia.
+
+    Se antepone un apóstrofo, que es la marca de «esto es texto literal»: la hoja de
+    cálculo no lo muestra y presenta la cadena tal cual, de modo que la celda se lee como
+    debe sin ejecutarse. El signo menos solo se marca si no abre un número negativo, para
+    no estropear las cifras.
+    """
+    if not isinstance(value, str) or not value:
+        return value
+    nucleo = value.lstrip(_CSV_IGNORADOS)   # lo que la hoja de cálculo mira de verdad
+    cabeza = nucleo[:1]
+    if cabeza in _CSV_FORMULA or (cabeza == "-" and not nucleo[1:2].isdigit()):
+        return "'" + value
+    return value
+
+
 def _write_csv(path: Path, columns: Sequence[str], rows: Iterable[dict]) -> None:
     # utf-8-sig y ';' para que Excel en español abra los acentos y columnas correctamente.
     with path.open("w", newline="", encoding="utf-8-sig") as fh:
         w = csv.DictWriter(fh, fieldnames=list(columns), delimiter=";", extrasaction="ignore")
         w.writeheader()
         for row in rows:
-            w.writerow({k: (", ".join(map(str, v)) if isinstance(v, (list, tuple)) else v)
+            w.writerow({k: csv_safe(", ".join(map(str, v)) if isinstance(v, (list, tuple))
+                                    else v)
                         for k, v in row.items()})
 
 

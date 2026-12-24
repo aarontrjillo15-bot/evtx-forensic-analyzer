@@ -66,6 +66,24 @@ _DEFINITIONS: tuple[EventDefinition, ...] = (
                     EventCategory.PRIVILEGE, Severity.LOW, SECURITY, PROV_SECURITY,
                     "Sesión con privilegios administrativos (SeDebugPrivilege, etc.).",
                     "T1078.003 - Local Accounts"),
+    EventDefinition(4768, "Kerberos: ticket de concesión de tickets (TGT) solicitado",
+                    EventCategory.AUTHENTICATION, Severity.LOW, SECURITY, PROV_SECURITY,
+                    "Autenticación inicial contra el controlador de dominio. Sin "
+                    "preautenticación (PreAuthType 0) la cuenta es vulnerable a AS-REP "
+                    "roasting: el TGT se puede descifrar sin conocer la contraseña.",
+                    "T1558.004 - AS-REP Roasting"),
+    EventDefinition(4769, "Kerberos: ticket de servicio solicitado",
+                    EventCategory.AUTHENTICATION, Severity.LOW, SECURITY, PROV_SECURITY,
+                    "Acceso a un servicio del dominio. Un cifrado débil (RC4, 0x17) en "
+                    "tickets de cuentas de servicio es el rastro de Kerberoasting: el "
+                    "ticket se descifra fuera de línea para obtener la contraseña.",
+                    "T1558.003 - Kerberoasting"),
+    EventDefinition(4771, "Kerberos: preautenticación fallida",
+                    EventCategory.AUTHENTICATION, Severity.MEDIUM, SECURITY, PROV_SECURITY,
+                    "Contraseña incorrecta contra un controlador de dominio. Es el "
+                    "equivalente Kerberos del 4625: un rociado de contraseñas contra el "
+                    "dominio deja 4771, no 4625.",
+                    "T1110.003 - Password Spraying"),
     # ---------------- Gestión de cuentas ----------------
     EventDefinition(4720, "Cuenta de usuario creada", EventCategory.ACCOUNT_MANAGEMENT,
                     Severity.HIGH, SECURITY, PROV_SECURITY,
@@ -140,6 +158,12 @@ _DEFINITIONS: tuple[EventDefinition, ...] = (
                     EventCategory.ANTI_FORENSICS, Severity.CRITICAL, SYSTEM, PROV_EVENTLOG,
                     "Vaciado de un log (System, Application, etc.).",
                     "T1070.001 - Clear Windows Event Logs"),
+    EventDefinition(4616, "Hora del sistema modificada",
+                    EventCategory.ANTI_FORENSICS, Severity.HIGH, SECURITY, PROV_SECURITY,
+                    "Mover el reloj desordena la línea de tiempo y desplaza los hechos "
+                    "respecto a su hora real. Afecta a toda correlación por ventana temporal, "
+                    "incluidas las de esta herramienta.",
+                    "T1070.006 - Timestomp"),
     # ---------------- Persistencia / servicios ----------------
     EventDefinition(4697, "Servicio instalado en el sistema",
                     EventCategory.PERSISTENCE, Severity.HIGH, SECURITY, PROV_SECURITY,

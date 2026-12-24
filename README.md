@@ -8,7 +8,7 @@ la estructura de informe pericial de la norma **UNE 197010:2015**.
 > **Versión 1.3.0 (estable).** Gestión de casos con cadena de custodia, verificación
 > criptográfica PRE/POST, parser EVTX en streaming, motor de correlación MITRE ATT&CK, interfaz
 > gráfica (modo oscuro y claro) e informe técnico pericial en HTML, PDF, JSON y CSV.
-> 526 pruebas automatizadas.
+> 602 pruebas automatizadas.
 
 | Dashboard (modo oscuro) | Dashboard (modo claro) |
 |---|---|
@@ -51,9 +51,10 @@ la estructura de informe pericial de la norma **UNE 197010:2015**.
 4. **Lee todos los registros** con python-evtx en streaming, normaliza cada evento y construye
    una **línea de tiempo unificada en UTC**, sesiones (4624 ↔ 4672 ↔ 4634) y resolución de
    SID.
-5. Ejecuta **17 reglas de detección** correlacionadas con **MITRE ATT&CK** (fuerza bruta,
-   spraying, movimiento lateral, servicios sospechosos como PsExec o BCWipe, cuentas creadas y
-   elevadas, borrado de registros, saltos de EventRecordID...).
+5. Ejecuta **32 reglas de detección** correlacionadas con **MITRE ATT&CK** (fuerza bruta,
+   spraying —también el de Kerberos—, Kerberoasting y AS-REP roasting, movimiento lateral,
+   servicios sospechosos como PsExec o BCWipe, persistencia en el registro, cuentas creadas y
+   elevadas, borrado de registros, cambio de la hora del sistema, saltos de EventRecordID...).
 6. Repite los hashes (**POST**), compara PRE y POST y emite el **informe pericial**.
 
 ## Componentes
@@ -516,7 +517,7 @@ pytest                                  # Windows / Linux con escritorio
 xvfb-run -a pytest                      # Linux sin pantalla (incluye las pruebas de la GUI)
 ```
 
-Las 166 pruebas cubren el núcleo forense, el parser con las muestras reales, cada detector
+Las 602 pruebas cubren el núcleo forense, el parser con las muestras reales, cada detector
 con escenarios de ataque sintéticos, el controlador, la GUI (prueba de humo y cambio de tema),
 los cuatro formatos del informe y la consola. `pyproject.toml` convierte cualquier advertencia
 en error (`filterwarnings = ["error"]`), así que la suite pasa **sin advertencias**. Sin

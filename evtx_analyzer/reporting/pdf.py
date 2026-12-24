@@ -11,6 +11,7 @@ blanco, tipografía serif y tablas periciales con cabecera gris claro.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Iterable, Optional, Sequence
 from xml.sax.saxutils import escape
@@ -139,6 +140,47 @@ def cell_char_cap(width: Optional[float] = None) -> int:
 def _clip_note(text: str, total: int) -> str:
     return (text.rstrip() + f"… ({fmt_int(total)} caracteres; valor "
             "completo en el JSON)".replace(",", "."))
+
+
+def _id_pieces(text: str) -> list[str]:
+    """Trozos de un identificador cortando DESPUÉS de cada separador, que es donde un
+    lector espera el corte: ``Microsoft-`` ``Windows-`` ``Sysmon/`` ``Operational``."""
+    return [p for p in re.split(r"(?<=[-/\\_. ])", text) if p]
+
+
+def wrap_identifier(value, width: Optional[float] = None, font: Optional[str] = None,
+                    size: float = 8) -> str:
+    """Markup de celda para un identificador que no cabe en su columna.
+
+    Ante una palabra más ancha que la columna, ReportLab la parte por donde cae: el canal
+    ``Microsoft-Windows-Sysmon/Operational`` salía como «Microsoft-Wi / ndows-Sysm /
+    on/Operatio / nal». Un identificador partido así deja de leerse como el identificador
+    que es, y el Anexo B es precisamente un catálogo de identificadores. Aquí se corta por
+    sus propios separadores, sin cambiar ni un carácter del texto.
+
+    Devuelve markup ya escapado (para ``cell(..., raw=True)``). Si un solo trozo sigue sin
+    caber, ReportLab lo parte como antes: es el peor caso, no el habitual.
+    """
+    text = clip_cell(value, width, font, size)
+    if not text:
+        return "—"
+    if not width:
+        return _t(text)
+    font = font or _fonts()[0]
+    usable = max(width - PDF_CELL_PADDING, 1)
+    if pdfmetrics.stringWidth(text, font, size) <= usable:
+        return _t(text)
+    lineas: list[str] = []
+    actual = ""
+    for pieza in _id_pieces(text):
+        if actual and pdfmetrics.stringWidth(actual + pieza, font, size) > usable:
+            lineas.append(actual)
+            actual = pieza
+        else:
+            actual += pieza
+    if actual:
+        lineas.append(actual)
+    return "<br/>".join(_t(linea) for linea in lineas)
 
 
 def clip_cell(value, width: Optional[float] = None, font: Optional[str] = None,
@@ -364,7 +406,8 @@ class _Builder:
 
     def table(self, header: Sequence[str], rows: Iterable[Sequence], widths: Sequence[float],
               *, num_cols: Sequence[int] = (), sev_col: Optional[int] = None,
-              empty: str = "Sin datos.", zebra: bool = True, row_bg: Optional[list] = None):
+              empty: str = "Sin datos.", zebra: bool = True, row_bg: Optional[list] = None,
+              id_cols: Sequence[int] = ()):
         data = [[Paragraph(_t(h), self.st.th) for h in header]]
         body = [list(r) for r in rows]
         if not body:
@@ -374,8 +417,14 @@ class _Builder:
         col_w = [w * scale for w in widths]
         for r in body:
             # R5-A‴: el tope de cada celda depende del ancho de su columna.
-            data.append([self.cell(c, width=col_w[i] if i < len(col_w) else None)
-                         for i, c in enumerate(r)])
+            fila = []
+            for i, c in enumerate(r):
+                w = col_w[i] if i < len(col_w) else None
+                if i in id_cols and not isinstance(c, Flowable):
+                    fila.append(self.cell(wrap_identifier(c, w), raw=True))
+                else:
+                    fila.append(self.cell(c, width=w))
+            data.append(fila)
         t = Table(data, colWidths=col_w, repeatRows=1)
         style = self._grid()
         if zebra:
@@ -785,7 +834,7 @@ class _Builder:
                 self.table(("Archivo", "Canal", "Equipo", "Faltantes", "Tramos", "Estado"),
                            [(s["file"], s["channel"], s["computer"], s["missing"],
                              s["ranges"], s["state"]) for s in f["sequences"]],
-                           (20, 17, 16, 11, 10, 26), num_cols=(3, 4))
+                           (20, 17, 16, 11, 10, 26), num_cols=(3, 4), id_cols=(0, 1))
                 self.story.append(Spacer(1, 7))
 
         af = an["antiforensics"]
@@ -938,7 +987,8 @@ class _Builder:
         self.h3("Anexo B. Catálogo de Event IDs examinados")
         self.table(("ID", "Canal", "Evento", "Categoría", "Severidad base", "En evidencia"),
                    [(e["event_id"], e["channel"], e["name"], e["category"], e["severity"], e["count"])
-                    for e in ax["catalog"]], (7, 12, 37, 18, 13, 13), num_cols=(0, 5))
+                    for e in ax["catalog"]], (7, 16, 33, 18, 13, 13), num_cols=(0, 5),
+                   id_cols=(1,))
         self.h3("Anexo C. Identificadores de seguridad (SID) resueltos")
         self.table(("SID", "Cuenta", "Usuario único"),
                    [(self.cell(s["sid"], self.st.mono), s["account"], s.get("user", ""))
@@ -959,7 +1009,7 @@ class _Builder:
                      self.cell(g["range"], self.st.mono), g["missing"], g["ranges"],
                      g["state"])
                     for g in ax["gap_ranges"]],
-                   (11, 15, 13, 13, 13, 11, 10, 14), num_cols=(5, 6),
+                   (11, 15, 13, 13, 13, 11, 10, 14), num_cols=(5, 6), id_cols=(1, 2),
                    empty="Sin secuencias de EventRecordID con huecos.")
         if ax["gap_ranges"]:
             self.p("Una fila por secuencia (archivo y canal). La lista completa de tramos "

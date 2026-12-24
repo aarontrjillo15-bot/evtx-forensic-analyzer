@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import Optional
 
 #: Plurales irregulares usados en los textos de la herramienta.
-_IRREGULAR = {"vez": "veces", "registro": "registros", "inicio de sesión": "inicios de sesión"}
+_IRREGULAR = {"vez": "veces", "registro": "registros", "inicio de sesión": "inicios de sesión",
+              # Préstamos cuyo plural no sigue la regla del español: «ticketes» no existe.
+              "ticket": "tickets"}
 
 
 def plural_word(n: int, singular: str, plural: Optional[str] = None) -> str:
@@ -29,6 +31,58 @@ def plural(n: int, singular: str, plural_form: Optional[str] = None,
            number: Optional[str] = None) -> str:
     """``'1 evento'`` / ``'3 eventos'`` / ``'2 veces'`` (``number`` sustituye al número)."""
     return f"{number if number is not None else n} {plural_word(n, singular, plural_form)}"
+
+
+#: Caracteres que no se ven pero cambian lo que se lee. Los de dirección (U+202E y
+#: familia) invierten el texto que los sigue: un archivo llamado «factura‮gpj.exe» se lee
+#: en pantalla como «facturaexe.jpg», de modo que quien nombre así un programa consigue
+#: que el propio informe pericial muestre el nombre al revés. Los de ancho cero permiten
+#: partir o disimular una palabra, y los de control C0 pueden truncar o descolocar la
+#: salida. En un peritaje el nombre tiene que leerse como es.
+_INVISIBLES = {
+    "\u202a": "LRE", "\u202b": "RLE", "\u202c": "PDF", "\u202d": "LRO", "\u202e": "RLO",
+    "\u2066": "LRI", "\u2067": "RLI", "\u2068": "FSI", "\u2069": "PDI",
+    "\u200e": "LRM", "\u200f": "RLM", "\u061c": "ALM",
+    "\u200b": "ZWSP", "\u200c": "ZWNJ", "\u200d": "ZWJ", "\ufeff": "BOM",
+}
+#: C0 y DEL, salvo tabulador, salto de línea y retorno, que sí son texto legítimo.
+_CONTROLES = {chr(c) for c in [*range(0x00, 0x09), 0x0b, 0x0c, *range(0x0e, 0x20), 0x7f]}
+
+
+def visible_controls(text: str) -> str:
+    """Hace visible lo invisible, sin quitar nada.
+
+    Cada carácter que no se ve se sustituye por su nombre entre corchetes angulares
+    —``factura<RLO>gpj.exe``—, así que el lector ve exactamente qué hay en la evidencia y
+    el texto deja de poder reordenarse solo. No se borra información: la sustitución es
+    visible y reversible, que es lo que exige un informe pericial.
+    """
+    if not text:
+        return text
+    fuera = []
+    for ch in text:
+        nombre = _INVISIBLES.get(ch)
+        if nombre is not None:
+            fuera.append(f"<{nombre}>")
+        elif ch in _CONTROLES:
+            fuera.append(f"<U+{ord(ch):04X}>")
+        else:
+            fuera.append(ch)
+    return "".join(fuera)
+
+
+def fmt_redondo(valor: float, unidad: str) -> str:
+    """``'3 horas'`` si la cifra es redonda, ``'3,4 horas'`` si no.
+
+    Evita el decimal inútil de «3,0 horas» y «1,0 años», y de paso la falta de concordancia
+    de «1 días» y «1 años». La comparten la duración del informe (``fmt_span``) y la
+    magnitud del cambio de hora (AF-004), para que la misma cifra no se escriba de dos
+    maneras.
+    """
+    entero = round(valor)
+    if abs(valor - entero) < 0.05:
+        return plural(entero, unidad)
+    return f"{fmt_dec(valor)} {plural_word(2, unidad)}"
 
 
 def fmt_int(n: int) -> str:

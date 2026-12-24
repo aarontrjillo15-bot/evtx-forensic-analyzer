@@ -35,7 +35,8 @@ ALL_RULES = {"BF-001", "BF-002", "BF-003", "LM-001", "LM-002", "LM-003", "AF-001
              # R5-A (menores): un único criterio, todas las reglas de DEFAULT_DETECTORS,
              # incluidas MW-001/TL-001 (§1.6, segunda tanda) y PE-004 (A′6).
              "MW-001", "TL-001", "PE-004",
-             "AC-005"}                             # A″4: 4765
+             "AC-005",                             # A″​4: 4765
+             "AF-004", "BF-004", "BF-005", "PE-005"}   # v1.3.0
 
 
 def ctx(events):
@@ -122,6 +123,25 @@ def all_rules_fixture():
                       SourceUserName="corp.local\\Domain Admins", SourceSid=f"{DOM}-512"))
     specs.append(dict(eid=4624, t=5 * 86400, TargetUserName="kim", TargetDomainName="CORP",
                       LogonType="5"))
+    # v1.3.0: 4616, Kerberos (4769/4768) y Sysmon 13 para que el barrido cubra AF-004,
+    # BF-004, BF-005 y PE-005. El 4616 lo hace una cuenta de usuario a propósito: así sale
+    # Alto y responde a la proposición de manipulación (el de SYSTEM es rutina y no).
+    specs.append(dict(eid=4616, t=590, SubjectUserName="eve", SubjectDomainName="CORP",
+                      ProcessName="C:\\Windows\\System32\\cmd.exe",
+                      PreviousTime="2021-01-01T10:00:00.000000Z",
+                      NewTime="2021-01-01T08:00:00.000000Z"))
+    specs += [dict(eid=4769, t=600 + i, TargetUserName="mallory", TargetDomainName="CORP",
+                   ServiceName=f"MSSQLSvc/srv{i}.corp.local:1433",
+                   TicketEncryptionType="0x17", IpAddress="10.0.0.12") for i in range(4)]
+    specs.append(dict(eid=4768, t=620, TargetUserName="svc_legacy", TargetDomainName="CORP",
+                      TargetSid=f"{DOM}-1600", PreAuthType="0", IpAddress="10.0.0.13",
+                      ServiceName="krbtgt"))
+    specs.append(dict(eid=13, t=630, channel="Microsoft-Windows-Sysmon/Operational",
+                      provider="Microsoft-Windows-Sysmon", EventType="SetValue",
+                      TargetObject="HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion"
+                                   "\\Run\\Updater",
+                      Details="C:\\Users\\Public\\u.exe",
+                      Image="C:\\Windows\\System32\\reg.exe"))
     rid = itertools.count(1, 2)                 # 1, 3, 5...: huecos para AF-002
     events = []
     for s in specs:

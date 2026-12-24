@@ -13,7 +13,7 @@ Cada bloque indica lo que **se dice** (narración), lo que **se muestra** en pan
 ## Preparación (antes de grabar)
 
 - [ ] Entorno virtual activo y dependencias instaladas (`pip install -r requirements.txt`).
-- [ ] `pytest` en verde (166 pruebas) para mostrarlo si se solicita.
+- [ ] `pytest` en verde (602 pruebas) para mostrarlo si se solicita.
 - [ ] Carpeta `cases/` vacía o con un número de caso nuevo disponible (p. ej., `CASO-2026-0007`).
 - [ ] Copias de trabajo de las muestras en una carpeta visible, p. ej. `C:\evidencias\`.
 - [ ] Aplicación en **modo oscuro** al iniciar; resolución 1440×900 o superior; zoom del
@@ -108,7 +108,7 @@ cada afirmación del informe remite a registros concretos (EventRecordID).
 **Narración:**
 
 > "El análisis lee los 3.862 registros, los normaliza y construye una línea de tiempo única en
-> UTC. Luego reconstruye sesiones, resuelve SID y ejecuta 17 reglas de detección.
+> UTC. Luego reconstruye sesiones, resuelve SID y ejecuta 32 reglas de detección.
 >
 > El dictamen global es **crítico**. En el equipo `WKS-WIN764BITB` se instaló **PsExec** como
 > servicio cuatro veces, que es la técnica de ejecución remota T1569.002, y antes apareció
@@ -179,7 +179,7 @@ cada afirmación del informe remite a registros concretos (EventRecordID).
 > y el informe queda protegido por su propio hash.
 >
 > En lo técnico: lectura en streaming con python-evtx, XML procesado sin resolver entidades
-> externas, trabajo pesado en hilos secundarios, **166 pruebas automatizadas** y un modo de
+> externas, trabajo pesado en hilos secundarios, **602 pruebas automatizadas** y un modo de
 > consola para ejecución desatendida (`python main.py analizar` e `informe`).
 >
 > Como trabajo futuro: incorporar Sysmon y PowerShell, correlación entre varios equipos y
@@ -198,7 +198,7 @@ cada afirmación del informe remite a registros concretos (EventRecordID).
 | ¿Cómo evita falsos positivos? | Severidad contextual: por ejemplo, un servicio solo es crítico si su binario coincide con patrones sospechosos, y las cuentas de sistema (`S-1-5-18`) se excluyen de ciertas reglas. Los umbrales se documentan en el informe. |
 | ¿Qué pasa si se borró el log? | Los eventos 1102/104 generan un hallazgo crítico (T1070.001); los saltos de EventRecordID y las brechas temporales se reportan en el apartado 7.6 del informe. |
 | ¿Qué limitaciones tiene? | Depende de la política de auditoría del equipo (lo que no se registró no se detecta); analiza Security y System, pero no Sysmon todavía; la hora local de los equipos se normaliza a UTC. |
-| ¿Cómo se verifica que funciona? | 166 pruebas: muestras reales con SHA-256 publicado y escenarios de ataque sintéticos para cada detector (fuerza bruta, spraying, PtH, borrado de log...). |
+| ¿Cómo se verifica que funciona? | 602 pruebas: muestras reales con SHA-256 publicado, escenarios de ataque sintéticos para cada detector (fuerza bruta, spraying, Kerberoasting, PtH, borrado de log...) y pruebas de integridad forense (reproducibilidad del informe y cadena de custodia bajo manipulación). |
 
 ## Checklist de grabación (YouTube)
 

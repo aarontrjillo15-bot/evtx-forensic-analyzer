@@ -67,6 +67,7 @@ PROPOSITION_RULES: tuple[PropositionRule, ...] = (
     PropositionRule("BF-001", "access"),
     PropositionRule("BF-002", "access"),
     PropositionRule("BF-003", "access"),
+    PropositionRule("BF-004", "access"),
     PropositionRule("LM-001", "access", Severity.MEDIUM),  # RDP externo (el interno es Bajo)
     PropositionRule("LM-002", "access", Severity.MEDIUM),
     PropositionRule("LM-003", "access", Severity.MEDIUM),
@@ -79,6 +80,7 @@ PROPOSITION_RULES: tuple[PropositionRule, ...] = (
     PropositionRule("AF-001", "tampering"),
     PropositionRule("AD-002", "tampering"),
     PropositionRule("AF-002", "tampering"),
+    PropositionRule("AF-004", "tampering", Severity.HIGH),
 )
 
 #: Reglas que no responden a ninguna proposición, con el motivo (3.1). Figuran en los
@@ -97,6 +99,10 @@ EXEMPT_RULES: dict[str, str] = {
               "herramienta; se valora en el nivel del equipo",
     "AN-001": "un inicio de sesión fuera de horario no es, por sí solo, un acceso no "
               "autorizado",
+    "BF-005": "un TGT sin preautenticación acredita que la cuenta está configurada de forma "
+              "vulnerable, no que alguien haya accedido; se valora en el nivel de la cuenta",
+    "PE-005": "escribir en una clave de arranque es persistencia, no la instalación de una "
+              "herramienta de ejecución remota; se valora en el nivel del equipo",
 }
 
 
